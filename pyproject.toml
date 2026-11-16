@@ -1,0 +1,33 @@
+[project]
+name = "clipper"
+version = "0.1.0"
+description = "Turn long gaming, podcast and livestream videos into vertical short-form clips"
+requires-python = ">=3.10"
+dependencies = [
+    "faster-whisper>=1.1",
+    "numpy>=1.26",
+    "opencv-python-headless>=4.9,<5",  # 5.x dropped the Haar cascade detector
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "anthropic>=2.8",
+    "pydantic>=2.7",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+clipper = "clipper.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["clipper"]
+
+[tool.setuptools.package-data]
+clipper = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

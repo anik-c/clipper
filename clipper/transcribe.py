@@ -1,0 +1,92 @@
+"""Speech-to-text with word timestamps (faster-whisper, CPU friendly)."""
+
+from __future__ import annotations
+
+import os
+import re
+from typing import Callable
+
+import numpy as np
+
+from .media import SAMPLE_RATE
+from .models import Segment, Word
+from .signals import quietest_time
+
+_ABBREVIATION = re.compile(r"(?:[A-Za-z]|Mr|Mrs|Ms|Dr|St|vs|etc|\d+)\.")
+CHUNK_SECONDS = 600  # transcribe in ~10 minute pieces to bound memory
+
+
+def _chunk_bounds(total: float, db: np.ndarray) -> list[tuple[float, float]]:
+    """Split [0, total] into chunks, cutting at quiet moments so words are not sliced."""
+    cuts = [0.0]
+    while total - cuts[-1] > CHUNK_SECONDS * 1.5:
+        cuts.append(quietest_time(db, cuts[-1] + CHUNK_SECONDS, 15))
+    cuts.append(total)
+    return list(zip(cuts[:-1], cuts[1:]))
+
+
+def transcribe(
+    pcm: np.ndarray,
+    db: np.ndarray,
+    model_size: str = "base",
+    language: str | None = None,
+    progress: Callable[[float], None] = lambda f: None,
+) -> tuple[list[Segment], str | None]:
+    from faster_whisper import WhisperModel
+
+    total = len(pcm) / SAMPLE_RATE
+    if total < 0.5:
+        return [], language
+
+    model = WhisperModel(model_size, device="cpu", compute_type="int8",
+                         cpu_threads=max(1, (os.cpu_count() or 4) - 1))
+    segments: list[Segment] = []
+    for start, end in _chunk_bounds(total, db):
+        audio = np.asarray(pcm[int(start * SAMPLE_RATE):int(end * SAMPLE_RATE)], dtype=np.float32) / 32768.0
+        result, info = model.transcribe(
+            audio,
+            language=language,
+            word_timestamps=True,
+            vad_filter=True,
+            condition_on_previous_text=False,
+        )
+        if language is None and info.language_probability >= 0.5:
+            language = info.language  # detect once, then keep it stable across chunks
+        for seg in result:
+            words = [Word(round(start + w.start, 2), round(start + w.end, 2), w.word.strip())
+                     for w in (seg.words or []) if w.word.strip()]
+            text = seg.text.strip()
+            if text:
+                segments.append(Segment(round(start + seg.start, 2), round(start + seg.end, 2), text, words))
+            progress(min(1.0, (start + seg.end) / total))
+        progress(end / total)
+    return to_sentences(segments), language
+
+
+def to_sentences(segments: list[Segment]) -> list[Segment]:
+    """Regroup words into sentences.
+
+    Whisper's own segments break wherever its 30 s window or a pause falls, often
+    mid-sentence. Clips start and end on these units, so they need to be whole thoughts.
+    """
+    out: list[Segment] = []
+    current: list[Word] = []
+
+    def flush() -> None:
+        if current:
+            out.append(Segment(current[0].start, current[-1].end, " ".join(w.text for w in current), list(current)))
+            current.clear()
+
+    for seg in segments:
+        if not seg.words:  # no word timing: keep the phrase as it is
+            flush()
+            out.append(seg)
+            continue
+        for word in seg.words:
+            if current and (word.start - current[-1].end > 0.8 or word.end - current[0].start > 15):
+                flush()
+            current.append(word)
+            if word.text.endswith((".", "!", "?", "…")) and not _ABBREVIATION.fullmatch(word.text):
+                flush()
+    flush()
+    return out
