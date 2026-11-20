@@ -1,113 +1,183 @@
 # Clipper
 
-Turns a long gaming, podcast or livestream recording into vertical 1080x1920 shorts
-(YouTube Shorts, Instagram Reels, Facebook Reels): it finds the strongest moments, reframes
-them to 9:16, burns in word-by-word captions and a headline, and writes a title, caption and
-hashtags for each clip. Every clip can be edited before export: facecam and gameplay
-placement, caption and title style, trim and cuts.
+[![tests](https://github.com/anik-c/clipper/actions/workflows/tests.yml/badge.svg)](https://github.com/anik-c/clipper/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
-## Setup
+**Turn a long gaming, podcast or livestream recording into ready-to-post vertical shorts.**
 
-Needs Python 3.10+ and `ffmpeg` on the PATH.
+Clipper finds the strongest moments in a video, reframes them to 9:16 (1080x1920), burns in
+word-by-word captions and a headline, and writes a title, description and hashtags for each
+clip. Before you export, a built-in editor lets you place the streamer's facecam and the
+gameplay, style the captions, and trim or cut each clip. Made for YouTube Shorts, Instagram
+Reels, TikTok and Facebook Reels.
+
+Everything runs on your own computer. Using Claude to pick the moments is optional.
+
+![The clip editor: live 9:16 preview, layout and caption controls, timeline with a cut, and a clickable transcript](docs/editor.png)
+
+## Features
+
+- **Finds the moments worth posting**: audio excitement (reactions, hype, sudden noise),
+  hook phrases, laughter and speech density, or Claude reading the timestamped transcript.
+  Clips start and end on whole sentences.
+- **Facecam-aware layouts**: detects a streamer's camera overlay and stacks it above or below
+  the gameplay, or puts it in a corner. Also full-frame crop (centred on the speaker), square
+  and fit-to-frame over a blurred background.
+- **Live editor in the browser**: drag and resize the facecam and gameplay boxes, choose what
+  part of the original each one shows, and see the result instantly. No re-rendering while
+  you edit.
+- **Caption styling**: any installed font, size, text / spoken-word / outline colours,
+  outline, shadow, words per line, upper case, pop animations and position, plus
+  ready-made looks.
+- **Trim and cut**: timeline with the audio waveform, trim handles, range cuts, and cutting
+  by selecting words in the transcript. Undo and redo, autosave.
+- **Reusable styles**: copy a clip's look to every clip of a video, or save it for future
+  videos.
+- **Fast, accurate exports**: uses a GPU H.264 encoder when one works (NVENC, VAAPI, Quick
+  Sync) and falls back to libx264 or libopenh264. Audio normalised to -14 LUFS.
+- **Web app and CLI**, and the CLI can render from hand-edited JSON.
+
+## Requirements
+
+- **Python 3.10+**
+- **ffmpeg** with libass (most distribution and Homebrew builds have it)
+- Recommended: the **Montserrat** font for the default caption look
+  (`sudo dnf install julietaula-montserrat-fonts`, `sudo apt install fonts-montserrat`,
+  or `brew install --cask font-montserrat`). Any installed font can be picked in the editor.
+- Optional: an NVIDIA GPU with CUDA for faster transcription and encoding
+- Optional: an [Anthropic API key](https://console.anthropic.com/) to let Claude pick and
+  title the clips
+
+Developed and tested on Linux. macOS should work; Windows is untested.
+
+## Install
 
 ```bash
-uv venv && uv pip install -e ".[dev]"     # or: python -m venv .venv && .venv/bin/pip install -e ".[dev]"
+git clone https://github.com/anik-c/clipper.git
+cd clipper
+uv venv && uv pip install -e ".[dev]"
+# or: python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 ```
 
-## Use
+The first run downloads the Whisper speech model (about 75 MB for `tiny`, 480 MB for `small`).
 
-Web app:
+## Quick start
 
 ```bash
-.venv/bin/clipper serve          # then open http://127.0.0.1:8000
+.venv/bin/clipper serve        # then open http://127.0.0.1:8000
 ```
 
-Add a video, wait for the analysis, then press **Edit** on a clip:
+1. Drop a video in, or paste the full path of a file already on your computer (no copy is made).
+2. Choose how many clips, their length range and the starting layout, then click **Find clips**.
+3. When analysis finishes, click **Edit** on a clip, adjust it, and click **Export clip**.
+   Or use **Export all** on the home screen.
+4. Download the MP4s and use **Copy caption** for the title, description and hashtags.
 
-- **Layout**: Face top / Face bottom / Face corner / Fill / Square / Fit. Drag the boxes on the
-  preview to move them, corners to resize (Shift keeps the shape). The small picture of the
-  original frame sets *what* each box shows: drag the Facecam box over the streamer's camera.
-  Border, blurred or solid background.
-- **Captions**: font, size, text / spoken-word / outline colours, outline, shadow, words per
-  line, upper case, animation, height (or drag the caption on the preview). Ready-made looks.
-- **Title**: text, font, size, colours, height, how long it stays.
-- **Trim and cut**: drag the yellow handles on the timeline, or `I` / `O` at the playhead.
-  Drag on the timeline or select words in the transcript, then `X` to cut it out. Click a
-  cut and press Delete to bring it back.
-- **Styles**: copy a clip's look to every clip of the video, or save it for future videos.
-- Space plays, arrows seek, Ctrl+Z / Ctrl+Shift+Z undo / redo. Edits save automatically.
-- **Export clip** encodes the final 1080x1920 MP4 (or **Export all** on the home screen).
+Tick **Export right away** when adding a video to skip editing and get finished clips directly.
 
-The preview is drawn live in the browser from a small proxy copy, so editing never waits for
-ffmpeg. Tick "Export right away" when adding a video to skip editing.
+## Using the editor
 
-Command line:
+| Area | What you can do |
+|---|---|
+| **Layout** | Face top, Face bottom, Face corner, Fill, Square, Fit. Drag a box on the preview to move it, drag its corners to resize (hold Shift to keep its shape). The small picture of the original frame sets *what* each box shows: drag the Facecam box over the streamer's camera. Borders, blurred or solid background. |
+| **Captions** | Font, size, colours for text, spoken word and outline, outline width, shadow, words per line, upper case, animation, height. You can also drag the caption on the preview. |
+| **Title** | Text, font, size, colours, height, and whether it shows for the first few seconds or the whole clip. |
+| **Styles** | Copy the layout, captions and title look to every other clip, or save them as a named style. |
+| **Timeline** | Drag the yellow handles to trim. Drag across the timeline, or select words in the transcript, then press `X` to cut. Click a cut and press `Delete` to bring it back. |
+
+**Keyboard:** `Space` play/pause · `←` `→` seek 1 s (`Shift` 5 s, `Alt` one frame) ·
+`I` / `O` set start / end at the playhead · `X` cut selection · `Delete` remove selected cut ·
+`Ctrl+Z` / `Ctrl+Shift+Z` undo / redo · `Esc` back.
+
+The preview is drawn from a small proxy copy, so it is close to the export but not
+pixel-identical (fonts in particular). Export a clip to see the exact result.
+
+## Command line
 
 ```bash
+# Find, frame and export 8 clips of 20-45 s
 .venv/bin/clipper make stream.mp4 -n 8 --min 20 --max 45
-# -> output/stream/clip_01.mp4 ... plus clips.json with titles, captions, hashtags
+# -> output/stream/clip_01.mp4 ... and clips.json with titles, descriptions, hashtags
 
+# Analyse only, edit the JSON by hand, then render
 .venv/bin/clipper make stream.mp4 --edit-only --layout facecam_top
-# edit output/stream/edits/clip_NN.json by hand, then:
-.venv/bin/clipper render output/stream            # or --clip 2
+$EDITOR output/stream/edits/clip_01.json
+.venv/bin/clipper render output/stream --clip 1      # omit --clip to render every clip
 ```
 
-`clipper make --help` lists every option (content type, framing, whisper model, language).
+`clipper make --help` lists every option: content type, layout, Whisper model, language,
+captions on or off, and AI selection.
 
 ## How moments are picked
 
-1. **Audio excitement** - loudness of every half second against the video's own baseline, plus
-   sudden rises (reactions, hype, in-game action).
-2. **Transcript** - faster-whisper on CPU with word timestamps, regrouped into sentences so clips
+1. **Audio excitement**: loudness of every half second compared with the video's own
+   baseline, plus sudden rises. This catches reactions, hype and in-game action.
+2. **Transcript**: faster-whisper with word timestamps, regrouped into sentences so clips
    start and end on whole thoughts.
 3. **Selection**
-   - With Anthropic credentials (`ANTHROPIC_API_KEY`), Claude reads the timestamped transcript
-     (loud stretches marked) and picks, titles and captions the clips.
-   - Without them, a built-in scorer ranks every candidate window by excitement, hook words,
-     speech density and how strong its opening seconds are. It also fills any slots Claude leaves.
+   - With an Anthropic API key (`ANTHROPIC_API_KEY`), Claude reads the timestamped transcript
+     (loud stretches marked) and picks, titles and describes the clips.
+   - Without one, a built-in scorer ranks every candidate window by excitement, hook words,
+     speech density and how strong its opening seconds are. It also fills any slots Claude
+     leaves.
 
-`--ai off` forces the built-in scorer; `--ai on` fails instead of falling back.
+`--ai off` always uses the built-in scorer; `--ai on` fails instead of falling back.
 
-## Framing
+## Layouts
 
-- `facecam_top` / `facecam_bottom` - the streamer's camera in a strip above / below the
-  gameplay. `facecam_pip` - camera in a corner over full-height gameplay.
-- `fill` - crop to 9:16, centred on the main face when one is found (talking heads).
-- `square` - centre square over a blurred backdrop (gameplay, screen shares).
-- `fit` - the whole frame over a blurred backdrop.
-- `auto` - `facecam_top` when a small steady face (a stream overlay) is found in gaming or
-  stream content, `fill` for a talking head, otherwise `square`.
+| Layout | Best for |
+|---|---|
+| `facecam_top` / `facecam_bottom` | Streams with a camera overlay: face in a strip above / below the gameplay |
+| `facecam_pip` | Gameplay that needs the full height, with the face in a corner |
+| `fill` | Talking heads and podcasts: crop to 9:16 centred on the speaker |
+| `square` | Gameplay and screen shares: centre square over a blurred background |
+| `fit` | Keep the whole frame over a blurred background |
+| `auto` | Facecam on top when a camera overlay is found in gaming or stream content, `fill` for a talking head, otherwise `square` |
 
 The facecam is found by sampling frames across the whole video and looking for a face that
-stays in one place. If it guesses wrong, drag the Facecam box in the editor.
+stays in one place. If it picks the wrong spot, drag the Facecam box in the editor.
 
-## How it fits together
+## Configuration
 
-```
-analyze (pipeline.analyze)    probe -> audio loudness -> whisper transcript -> pick moments
-                              -> facecam detection -> default EditDecision + proxy per clip
-edit    (static/editor.js)    canvas preview of the EditDecision; PUT /api/.../edit autosaves
-render  (pipeline.render_clip) EditDecision -> filtergraph.build + captions.build_ass -> ffmpeg
-```
+| Variable | Default | Purpose |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | unset | Let Claude pick and title clips |
+| `CLIPPER_DATA` | `./data` | Where the web app keeps uploads, jobs and exports |
+| `CLIPPER_ENCODER` | auto | Force an encoder: `h264_nvenc`, `h264_vaapi`, `h264_qsv`, `libx264`, `libopenh264` |
 
-`models.EditDecision` is the one description of a clip (trim, cuts, regions, caption and
-title style) with all geometry normalized to 0..1. `filtergraph.py` and `editor.js` use the
-same crop maths, so the preview matches the export.
+**Speed vs accuracy.** Transcription is the slow step and is cached per video, so re-running
+with other clip settings is quick. Models from fastest to most accurate: `tiny`, `base`,
+`small` (web app default), `medium`, `large-v3-turbo`. A GPU makes the larger models practical.
 
-## Notes
+**On Linux with Intel graphics**, hardware encoding needs the full VAAPI driver
+(`intel-media-driver`; on Fedora it comes from RPM Fusion). Without it Clipper falls back to
+software encoding automatically.
 
-- Everything runs locally. Whisper uses an NVIDIA GPU when CUDA is available, otherwise the
-  CPU. Exports use the fastest H.264 encoder that actually works on the machine (NVENC,
-  VAAPI, Quick Sync, libx264, then libopenh264); set `CLIPPER_ENCODER` to force one.
-- Transcription is the slow step; the transcript is cached in
-  `<output>/.work/` so re-running with different clip settings is fast. Use `--model tiny` for
-  speed or `--model small` / `large-v3-turbo` for accuracy (the web app defaults to `small`).
-- The first run downloads the whisper model (about 150 MB for `base`).
-- The web app stores uploads and results under `./data` (override with `CLIPPER_DATA`).
-  Uploaded videos are kept until you remove the job, because every re-export needs them.
+## Privacy and security
 
-## Tests
+- Videos, transcripts and exports stay on your machine, under `data/` (web app) or `output/` (CLI).
+- With an Anthropic API key, the **transcript text** (not the video or audio) is sent to the
+  Claude API to choose clips. Use `--ai off`, or "Built-in only" in the web app, to keep
+  everything offline after the Whisper model has been downloaded.
+- The web server has no login and can read video files by path. It listens on `127.0.0.1`
+  only. Do not run it with `--host 0.0.0.0` on a network you do not trust.
+- Uploaded videos are kept until you remove the job, because re-exporting needs the source.
+
+Only clip videos you have the right to use and republish.
+
+## Development
 
 ```bash
 .venv/bin/python -m pytest
 ```
+
+The tests need ffmpeg on the PATH. One of them renders a real clip.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the pipeline, the edit format,
+the editor and the HTTP API fit together.
+
+Issues and pull requests are welcome. Please include a test for behaviour changes and keep
+the frontend dependency-free: plain JavaScript with no build step.
+
+## License
+
+[MIT](LICENSE)

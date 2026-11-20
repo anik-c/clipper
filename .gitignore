@@ -1,6 +1,28 @@
+# Python
 .venv/
+venv/
 __pycache__/
+*.py[cod]
 *.egg-info/
+build/
+dist/
 .pytest_cache/
-output/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Clipper working data: uploads, jobs, rendered clips (can hold large or private videos)
 data/
+output/
+*.part.mp4
+
+# Secrets and local settings
+.env
+.env.*
+.claude/settings.local.json
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
