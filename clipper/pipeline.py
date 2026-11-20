@@ -196,6 +196,7 @@ def analyze(video: Path, out_dir: Path, opt: Options, progress: Progress = lambd
             "hashtags": clip.hashtags,
             "reason": clip.reason,
             "picked_by": clip.picked_by,
+            "ai_model": clip.ai_model,
             "layout": layout,
             "face_x": face_x,
             "edited_at": time.time(),

@@ -39,8 +39,11 @@
           <option value="small" selected>Better</option><option value="medium">Best (slowest)</option>
           <option value="large-v3-turbo">Best, large model</option></select></div>
       <div><label for="ai">Moment picking</label>
-        <select id="ai"><option value="auto">Automatic</option><option value="on">Claude</option>
+        <select id="ai"><option value="auto">Automatic</option><option value="on">AI model</option>
           <option value="off">Built-in only</option></select></div>
+      <div><label for="llm">AI model</label>
+        <input id="llm" type="text" spellcheck="false" placeholder="server default"
+          title="provider:model, e.g. anthropic:claude-opus-5-5, openai:<model>, gemini:<model>, ollama:llama3.2"></div>
       <label class="check"><input type="checkbox" id="captions" checked> Captions</label>
       <label class="check"><input type="checkbox" id="auto-render"> Export right away (skip editing)</label>
     </div>

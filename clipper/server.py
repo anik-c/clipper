@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from . import layouts, pipeline
+from . import layouts, llm, pipeline
 from .captions import clean_word
 from .facecam import FaceInfo
 from .models import CaptionStyle, EditDecision, Options, TitleStyle
@@ -201,6 +201,16 @@ def _fonts() -> list[str]:
 @app.get("/api/fonts")
 def fonts() -> list[str]:
     return _fonts()
+
+
+@app.get("/api/llm")
+def llm_info() -> dict:
+    """The model used when a job does not name one, and the providers it may name."""
+    try:
+        default = llm.parse_spec().label
+    except ValueError as err:  # a bad CLIPPER_LLM: show it rather than fail the page
+        default = f"invalid CLIPPER_LLM ({err})"
+    return {"default": default, "providers": list(llm.PROVIDERS)}
 
 
 # --------------------------------------------------------------------------- jobs

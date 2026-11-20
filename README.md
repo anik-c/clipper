@@ -11,14 +11,16 @@ clip. Before you export, a built-in editor lets you place the streamer's facecam
 gameplay, style the captions, and trim or cut each clip. Made for YouTube Shorts, Instagram
 Reels, TikTok and Facebook Reels.
 
-Everything runs on your own computer. Using Claude to pick the moments is optional.
+Everything runs on your own computer. Using an AI model (Claude, GPT, Gemini, a local Ollama
+model, ...) to pick the moments is optional.
 
 ![The clip editor: live 9:16 preview, layout and caption controls, timeline with a cut, and a clickable transcript](docs/editor.png)
 
 ## Features
 
 - **Finds the moments worth posting**: audio excitement (reactions, hype, sudden noise),
-  hook phrases, laughter and speech density, or Claude reading the timestamped transcript.
+  hook phrases, laughter and speech density, or an AI model of your choice reading the
+  timestamped transcript.
   Clips start and end on whole sentences.
 - **Facecam-aware layouts**: detects a streamer's camera overlay and stacks it above or below
   the gameplay, or puts it in a corner. Also full-frame crop (centred on the speaker), square
@@ -45,8 +47,10 @@ Everything runs on your own computer. Using Claude to pick the moments is option
   (`sudo dnf install julietaula-montserrat-fonts`, `sudo apt install fonts-montserrat`,
   or `brew install --cask font-montserrat`). Any installed font can be picked in the editor.
 - Optional: an NVIDIA GPU with CUDA for faster transcription and encoding
-- Optional: an [Anthropic API key](https://console.anthropic.com/) to let Claude pick and
-  title the clips
+- Optional: an API key for an AI model to pick and title the clips: Anthropic (Claude, the
+  default), OpenAI, Google Gemini, OpenRouter, Groq, Mistral, DeepSeek or xAI. Or a local
+  model through [Ollama](https://ollama.com/) or LM Studio, which needs no key and keeps
+  everything offline. See [AI models](#ai-models).
 
 Developed and tested on Linux. macOS should work; Windows is untested.
 
@@ -115,13 +119,40 @@ captions on or off, and AI selection.
 2. **Transcript**: faster-whisper with word timestamps, regrouped into sentences so clips
    start and end on whole thoughts.
 3. **Selection**
-   - With an Anthropic API key (`ANTHROPIC_API_KEY`), Claude reads the timestamped transcript
-     (loud stretches marked) and picks, titles and describes the clips.
+   - With an AI model available (see below), it reads the timestamped transcript (loud
+     stretches marked) and picks, titles and describes the clips.
    - Without one, a built-in scorer ranks every candidate window by excitement, hook words,
-     speech density and how strong its opening seconds are. It also fills any slots Claude
-     leaves.
+     speech density and how strong its opening seconds are. It also fills any slots the
+     model leaves.
 
 `--ai off` always uses the built-in scorer; `--ai on` fails instead of falling back.
+
+## AI models
+
+Name a model as `provider:model`, with `--llm` on the CLI, the **AI model** field in the web
+app, or the `CLIPPER_LLM` environment variable (the default for both). Without any of these,
+Clipper uses Claude (`anthropic:claude-opus-5-5`).
+
+| Provider | Example | Credentials |
+|---|---|---|
+| `anthropic` | `anthropic:claude-opus-5-5` | `ANTHROPIC_API_KEY` (or an `ant auth login` profile) |
+| `openai` | `openai:<model>` | `OPENAI_API_KEY` |
+| `gemini` | `gemini:<model>` | `GEMINI_API_KEY` |
+| `openrouter` | `openrouter:<vendor>/<model>` | `OPENROUTER_API_KEY` |
+| `groq`, `mistral`, `deepseek`, `xai` | `groq:<model>` | `GROQ_API_KEY`, `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`, `XAI_API_KEY` |
+| `ollama` | `ollama:llama3.2` | none (local server on port 11434) |
+| `lmstudio` | `lmstudio:<model>` | none (local server on port 1234) |
+
+```bash
+CLIPPER_LLM=ollama:llama3.2 .venv/bin/clipper serve
+.venv/bin/clipper make stream.mp4 --llm openai:<model>
+# any other OpenAI-compatible server (vLLM, llama.cpp, a proxy, ...):
+CLIPPER_LLM_BASE_URL=http://localhost:8080/v1 .venv/bin/clipper make stream.mp4 --llm openai:<model>
+```
+
+Everything except `anthropic` goes through the OpenAI Chat Completions API, asking for JSON
+that matches a schema. Larger models pick noticeably better moments; small local models
+work but may need `--ai auto` so a malformed answer falls back to the built-in scorer.
 
 ## Layouts
 
@@ -141,7 +172,10 @@ stays in one place. If it picks the wrong spot, drag the Facecam box in the edit
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | unset | Let Claude pick and title clips |
+| `CLIPPER_LLM` | `anthropic:claude-opus-5-5` | AI model that picks and titles clips (see [AI models](#ai-models)) |
+| `CLIPPER_LLM_BASE_URL` | provider default | Point the provider at another OpenAI-compatible (or Anthropic) endpoint |
+| `CLIPPER_LLM_API_KEY` | unset | API key for the chosen provider, if not in its usual variable |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ... | unset | Provider credentials |
 | `CLIPPER_DATA` | `./data` | Where the web app keeps uploads, jobs and exports |
 | `CLIPPER_ENCODER` | auto | Force an encoder: `h264_nvenc`, `h264_vaapi`, `h264_qsv`, `libx264`, `libopenh264` |
 
@@ -156,8 +190,8 @@ software encoding automatically.
 ## Privacy and security
 
 - Videos, transcripts and exports stay on your machine, under `data/` (web app) or `output/` (CLI).
-- With an Anthropic API key, the **transcript text** (not the video or audio) is sent to the
-  Claude API to choose clips. Use `--ai off`, or "Built-in only" in the web app, to keep
+- With a hosted AI model, the **transcript text** (not the video or audio) is sent to that
+  provider's API to choose clips. A local model (Ollama, LM Studio) keeps it on your machine. Use `--ai off`, or "Built-in only" in the web app, to keep
   everything offline after the Whisper model has been downloaded.
 - The web server has no login and can read video files by path. It listens on `127.0.0.1`
   only. Do not run it with `--host 0.0.0.0` on a network you do not trust.

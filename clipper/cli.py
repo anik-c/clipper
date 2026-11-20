@@ -19,7 +19,7 @@ def _make(args: argparse.Namespace) -> int:
         opt = Options(
             num_clips=args.clips, min_seconds=args.min, max_seconds=args.max,
             content_type=args.type, layout=args.layout, captions=not args.no_captions,
-            whisper_model=args.model, language=args.language, ai=args.ai,
+            whisper_model=args.model, language=args.language, ai=args.ai, llm=args.llm,
             auto_render=not args.edit_only,
         )
     except ValidationError as err:
@@ -100,7 +100,13 @@ def main(argv: list[str] | None = None) -> int:
     make.add_argument("--model", default="base", help="whisper size: tiny, base, small, medium (default base)")
     make.add_argument("--language", default=None, help="spoken language code, e.g. en (default: detect)")
     make.add_argument("--ai", choices=["auto", "on", "off"], default="auto",
-                      help="use Claude to pick and title clips (auto: only if credentials exist)")
+                      help="use an AI model to pick and title clips (auto: only if credentials exist)")
+    make.add_argument("--llm", default=None, metavar="PROVIDER:MODEL",
+                      help="AI model, e.g. anthropic:claude-opus-5-5, openai:<model>, gemini:<model>, "
+                           "ollama:llama3.2 (default: $CLIPPER_LLM, else Claude). Providers: "
+                           "anthropic, openai, gemini, openrouter, groq, mistral, deepseek, xai, "
+                           "ollama, lmstudio; any other OpenAI-compatible server via openai: "
+                           "plus CLIPPER_LLM_BASE_URL")
     make.add_argument("-o", "--out", default=None, help="output folder (default output/<video name>)")
     make.add_argument("--edit-only", action="store_true",
                       help="stop after analysis so the clips can be edited before rendering")

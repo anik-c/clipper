@@ -1,7 +1,9 @@
+import types
+
 import numpy as np
 import pytest
 
-from clipper import captions, facecam, filtergraph, highlights, layouts, media, render, signals
+from clipper import captions, facecam, filtergraph, highlights, layouts, llm, media, render, signals
 from clipper.models import (CaptionStyle, EditDecision, Options, Rect, Region, Segment, TitleStyle, Word,
                             kept_ranges, source_to_output)
 from clipper.transcribe import to_sentences
@@ -72,7 +74,7 @@ def test_short_video_becomes_one_clip():
 
 
 def test_ai_auto_falls_back_without_credentials(monkeypatch):
-    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "CLIPPER_LLM"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", "/nonexistent")
     monkeypatch.setenv("HOME", "/nonexistent")
@@ -80,6 +82,67 @@ def test_ai_auto_falls_back_without_credentials(monkeypatch):
     clips, note = highlights.pick_clips(segments, excite, 120, Options(num_clips=1, ai="auto"), "podcast")
     assert len(clips) == 1 and clips[0].picked_by == "heuristic"
     assert note and "built-in" in note
+
+
+def test_ai_auto_falls_back_without_openai_key(monkeypatch):
+    for var in ("OPENAI_API_KEY", "CLIPPER_LLM_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    segments, excite = _talk(120, exciting_at=40)
+    opt = Options(num_clips=1, ai="auto", llm="openai:some-model")
+    clips, note = highlights.pick_clips(segments, excite, 120, opt, "podcast")
+    assert clips[0].picked_by == "heuristic" and "OPENAI_API_KEY" in note
+    with pytest.raises(RuntimeError):
+        highlights.pick_clips(segments, excite, 120, opt.model_copy(update={"ai": "on"}), "podcast")
+
+
+def test_llm_spec_parsing(monkeypatch):
+    monkeypatch.delenv("CLIPPER_LLM", raising=False)
+    assert llm.parse_spec().label == llm.DEFAULT_LLM
+    assert llm.parse_spec("anthropic").model == llm.DEFAULT_LLM.split(":")[1]
+    spec = llm.parse_spec("Ollama:llama3.2:3b")
+    assert (spec.provider, spec.model) == ("ollama", "llama3.2:3b")
+    monkeypatch.setenv("CLIPPER_LLM", "gemini:some-model")
+    assert llm.parse_spec().provider == "gemini"
+    for bad in ("nosuch:model", "openai"):
+        with pytest.raises(ValueError):
+            llm.parse_spec(bad)
+    with pytest.raises(ValueError):
+        Options(llm="nosuch:model")
+
+
+def test_openai_compatible_answer_is_parsed(monkeypatch):
+    """The OpenAI-compatible path tolerates reasoning tags and code fences around the JSON."""
+    import openai
+
+    content = ('<think>hmm</think>```json\n{"clips": [{"start": 39.0, "end": 70.0, "title": "Big moment", '
+               '"description": "d", "hashtags": ["podcast"], "score": 90, "reason": "r"}]}\n```')
+    calls = []
+
+    class FakeCompletions:
+        def create(self, **kw):
+            calls.append(kw)
+            if kw["response_format"]["type"] == "json_schema":
+                raise openai.BadRequestError("no json_schema", response=_httpx_response(400), body=None)
+            msg = types.SimpleNamespace(content=content, refusal=None)
+            return types.SimpleNamespace(choices=[types.SimpleNamespace(message=msg, finish_reason="stop")])
+
+    class FakeClient:
+        def __init__(self, **kw):
+            self.chat = types.SimpleNamespace(completions=FakeCompletions())
+
+    monkeypatch.setattr(openai, "OpenAI", FakeClient)
+    segments, excite = _talk(120, exciting_at=40)
+    opt = Options(num_clips=1, ai="on", llm="ollama:llama3.2", min_seconds=20, max_seconds=40)
+    clips, _ = highlights.pick_clips(segments, excite, 120, opt, "podcast")
+    assert [c["response_format"]["type"] for c in calls] == ["json_schema", "json_object"]
+    assert clips[0].picked_by == "ai" and clips[0].ai_model == "ollama:llama3.2"
+    assert clips[0].title == "Big moment" and clips[0].hashtags == ["#podcast"]
+
+
+def _httpx_response(status):
+    import httpx2 as httpx
+
+    return httpx.Response(status, request=httpx.Request("POST", "http://localhost/v1/chat/completions"))
 
 
 def test_model_clip_is_fitted_to_length_limits():

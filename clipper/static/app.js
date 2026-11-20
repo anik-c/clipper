@@ -46,7 +46,7 @@ $("go").onclick = async () => {
     const payload = { options: {
       num_clips: +$("num").value, min_seconds: +$("min").value, max_seconds: +$("max").value,
       content_type: $("type").value, layout: $("layout").value, whisper_model: $("model").value,
-      ai: $("ai").value, captions: $("captions").checked, auto_render: $("auto-render").checked } };
+      ai: $("ai").value, llm: $("llm").value.trim() || null, captions: $("captions").checked, auto_render: $("auto-render").checked } };
     if (chosen) payload.upload_id = (await uploadFile(chosen)).upload_id; else payload.path = path;
     await api("/api/jobs", { method: "POST", body: payload });
     setStatus("Added. Progress is shown below.");
@@ -95,7 +95,7 @@ function clipCard(job, clip) {
         el("span", { className: "score", textContent: Math.round(clip.score), title: "Predicted strength, 0-100" }),
         el("span", { textContent: Math.round(clip.duration) + "s" }),
         el("span", { textContent: "from " + fmtTime(clip.start) }),
-        el("span", { textContent: clip.picked_by === "ai" ? "picked by Claude" : "built-in scoring" }),
+        el("span", { textContent: clip.picked_by === "ai" ? "picked by " + (clip.ai_model || "AI") : "built-in scoring" }),
         stale ? el("span", { className: "stale", textContent: "edited since export" }) : "",
       ]),
       el("div", { className: "reason", textContent: clip.reason }),
@@ -167,5 +167,6 @@ export async function refresh() {
   });
 }
 window.addEventListener("clipper:editor-closed", refresh);
+api("/api/llm").then((info) => { $("llm").placeholder = info.default; }).catch(() => {});
 refresh();
 setInterval(refresh, 1500);

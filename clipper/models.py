@@ -47,6 +47,7 @@ class Clip:
     hashtags: list[str] = field(default_factory=list)
     reason: str = ""
     picked_by: str = "heuristic"  # "ai" or "heuristic"
+    ai_model: str | None = None  # provider:model that picked it, when picked_by == "ai"
 
     @property
     def duration(self) -> float:
@@ -65,7 +66,17 @@ class Options(BaseModel):
     whisper_model: str = "base"
     language: str | None = None
     ai: Literal["auto", "on", "off"] = "auto"
+    llm: str | None = None  # provider:model, e.g. "openai:<model>"; None: $CLIPPER_LLM or Claude
     auto_render: bool = True  # False: stop after analysis so every clip can be edited first
+
+    @field_validator("llm")
+    @classmethod
+    def _check_llm(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        from .llm import parse_spec
+
+        return parse_spec(value).label  # raises ValueError with a readable message
 
     @model_validator(mode="after")
     def _check_range(self) -> "Options":

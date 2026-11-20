@@ -9,7 +9,7 @@ code; the [README](../README.md) covers using it.
 ```
                  ┌──────────────────── ANALYZE (once per video) ────────────────────┐
  video ────────► │ probe → 16 kHz PCM → loudness / excitement → whisper transcript  │
-                 │ → pick moments (Claude or heuristic) → facecam detection          │
+                 │ → pick moments (AI model or heuristic) → facecam detection        │
                  │ → default EditDecision + low-res proxy for every clip             │
                  └───────────────────────────────┬───────────────────────────────────┘
                                                  │  edits/clip_NN.json
@@ -57,7 +57,8 @@ caption builder, the renderer and the editor all use the same mapping.
 | `media.py` | ffprobe / ffmpeg wrappers, encoder selection by real test encode, progress parsing |
 | `signals.py` | loudness envelope and excitement score from memory-mapped PCM |
 | `transcribe.py` | faster-whisper (CUDA when available, else int8 CPU), sentence regrouping |
-| `highlights.py` | moment picking: Claude with structured output, heuristic scorer as fallback / filler |
+| `highlights.py` | moment picking: AI model with structured output, heuristic scorer as fallback / filler |
+| `llm.py` | model-agnostic structured-JSON call: Anthropic SDK, or any OpenAI-compatible API (OpenAI, Gemini, Ollama, ...) |
 | `facecam.py` | samples frames across the video, finds a steady face, infers a stream overlay box |
 | `layouts.py` | layout presets → `main` / `facecam` regions |
 | `filtergraph.py` | pure `EditDecision` → ffmpeg `filter_complex` (trim + concat, background, overlays, captions) |

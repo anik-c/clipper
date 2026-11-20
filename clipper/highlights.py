@@ -2,8 +2,9 @@
 
 Two pickers share one pipeline:
   * heuristic - scores every candidate window from audio excitement and transcript cues.
-  * Claude    - reads the timestamped transcript and picks/titles the moments; the
-                heuristic then fills any slots Claude left empty.
+  * AI        - a language model (Claude, GPT, Gemini, a local Ollama model, ... see llm.py)
+                reads the timestamped transcript and picks/titles the moments; the
+                heuristic then fills any slots the model left empty.
 """
 
 from __future__ import annotations
@@ -14,10 +15,9 @@ import re
 import numpy as np
 from pydantic import BaseModel
 
+from . import llm
 from .models import Clip, Options, Segment
 from .signals import HOP
-
-AI_MODEL = "claude-opus-5-5"
 
 HOOK_WORDS = re.compile(
     r"\b(no way|oh my god|omg|what the|holy|insane|crazy|unbelievable|let'?s go|wait|never|"
@@ -181,7 +181,7 @@ def _select(candidates: list[Clip], taken: list[Clip], count: int) -> list[Clip]
     return picked
 
 
-# --------------------------------------------------------------------------- Claude
+# --------------------------------------------------------------------------- AI model
 
 
 class _AIClip(BaseModel):
@@ -255,37 +255,22 @@ def _fit_duration(clip: Clip, segments: list[Segment], duration: float, opt: Opt
 
 
 def ai_pick(
-    segments: list[Segment], tracks: _Tracks, duration: float, opt: Options, content_type: str
+    segments: list[Segment], tracks: _Tracks, duration: float, opt: Options, content_type: str,
+    spec: llm.ModelSpec,
 ) -> list[Clip]:
-    """Ask Claude for the best moments. Raises anthropic errors to the caller."""
-    import anthropic
-
-    client = anthropic.Anthropic()
+    """Ask a language model for the best moments. Raises llm.LLMError to the caller."""
     request = (
         f"Content type: {content_type}. Video length: {duration:.0f} seconds.\n"
         f"Pick the {opt.num_clips} best clips (fewer if the video does not have that many good "
         f"moments). Each must be between {opt.min_seconds:.0f} and {opt.max_seconds:.0f} seconds long.\n\n"
         f"<transcript>\n{_transcript_for_prompt(segments, tracks)}\n</transcript>"
     )
-    response = client.beta.messages.parse(
-        model=AI_MODEL,
-        max_tokens=16000,
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",  # if a safety classifier declines, the API retries on a fallback model
-        output_config={"effort": "medium"},
-        system=_SYSTEM,
-        messages=[{"role": "user", "content": request}],
-        output_format=_AIClips,
-    )
-    if response.stop_reason == "refusal":
-        raise RuntimeError("The model declined to analyse this transcript.")
-    if response.stop_reason == "max_tokens" or response.parsed_output is None:
-        raise RuntimeError("The model's answer was cut off before it finished.")
+    answer = llm.complete_json(spec, _SYSTEM, request, _AIClips)
 
     starts = [max(0.0, s.start - 0.15) for s in segments]
     ends = [min(duration, s.end + 0.25) for s in segments]
     clips: list[Clip] = []
-    for item in response.parsed_output.clips:
+    for item in answer.clips:
         clip = Clip(
             start=_snap(item.start, starts),
             end=_snap(item.end, ends),
@@ -295,6 +280,7 @@ def ai_pick(
             hashtags=[h if h.startswith("#") else f"#{h}" for h in (t.strip() for t in item.hashtags) if h][:8],
             reason=item.reason.strip(),
             picked_by="ai",
+            ai_model=spec.label,
         )
         _fit_duration(clip, segments, duration, opt)
         if clip.duration >= min(opt.min_seconds, duration) - 0.5 and not any(_overlaps(clip, c, 0) for c in clips):
@@ -312,19 +298,17 @@ def pick_clips(
     note = None
     clips: list[Clip] = []
     if opt.ai != "off" and segments and duration > opt.min_seconds:
-        import anthropic
-
         try:
-            clips = ai_pick(segments, _Tracks(segments, excite, duration), duration, opt, content_type)
-        except (anthropic.AnthropicError, TypeError, RuntimeError) as err:
-            # TypeError is what the SDK raises when no credentials are configured.
+            spec = llm.parse_spec(opt.llm)
+            clips = ai_pick(segments, _Tracks(segments, excite, duration), duration, opt, content_type, spec)
+        except (llm.LLMError, ValueError) as err:
             if opt.ai == "on":
                 raise RuntimeError(f"AI clip selection failed: {err}") from err
-            if isinstance(err, TypeError):
-                note = ("No Anthropic credentials found (set ANTHROPIC_API_KEY), so clips were "
-                        "picked by the built-in audio/transcript scoring instead of Claude.")
+            if isinstance(err, llm.LLMUnavailable):
+                note = (f"{err} Clips were picked by the built-in audio/transcript scoring "
+                        "instead of an AI model.")
             else:
-                note = f"Claude selection failed ({err}); used the built-in scoring instead."
+                note = f"AI selection failed ({err}); used the built-in scoring instead."
     elif opt.ai == "on" and not segments:
         note = "No speech was found, so AI selection was skipped and audio scoring was used."
 
