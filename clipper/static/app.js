@@ -121,6 +121,14 @@ function jobCard(job) {
     all.onclick = async () => { await api(`/api/jobs/${job.id}/render`, { method: "POST" }); refresh(); };
     tools.push(all);
   }
+  if (job.status === "failed") {
+    const retry = el("button", { type: "button", textContent: "Retry" });
+    retry.onclick = async () => {
+      try { await api(`/api/jobs/${job.id}/retry`, { method: "POST" }); } catch (err) { alert(err.message); }
+      refresh();
+    };
+    tools.push(retry);
+  }
   if (job.status !== "running" && !busy) tools.push(remove);
   const card = el("section", { className: "panel job" }, [
     el("div", { className: "job-head" }, [

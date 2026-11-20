@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from typing import Callable
 
 import numpy as np
@@ -13,7 +14,8 @@ from .models import Segment, Word
 from .signals import quietest_time
 
 _ABBREVIATION = re.compile(r"(?:[A-Za-z]|Mr|Mrs|Ms|Dr|St|vs|etc|\d+)\.")
-CHUNK_SECONDS = 600  # transcribe in ~10 minute pieces to bound memory
+CHUNK_SECONDS = 600
+DOWNLOAD_ATTEMPTS = 4  # transcribe in ~10 minute pieces to bound memory
 
 
 def _chunk_bounds(total: float, db: np.ndarray) -> list[tuple[float, float]]:
@@ -40,7 +42,25 @@ def load_model(model_size: str):
     try:
         return WhisperModel(model_size, local_files_only=True, **kwargs)
     except Exception:  # noqa: BLE001 - not downloaded yet (or a CUDA load problem): fetch it
-        return WhisperModel(model_size, **kwargs)
+        pass
+    # Models are hundreds of MB; a dropped connection is common. The hub resumes partial
+    # downloads, so a few retries usually finish the job.
+    last_error: Exception | None = None
+    for attempt in range(DOWNLOAD_ATTEMPTS):
+        try:
+            return WhisperModel(model_size, **kwargs)
+        except (OSError, ConnectionError) as err:  # SSL / timeout / HTTP errors are OSError subclasses
+            last_error = err
+            time.sleep(2 * (attempt + 1))
+        except Exception as err:  # noqa: BLE001 - hub errors that are not OSError
+            if "ssl" not in str(err).lower() and "connect" not in str(err).lower() and "timed out" not in str(err).lower():
+                raise
+            last_error = err
+            time.sleep(2 * (attempt + 1))
+    raise RuntimeError(
+        f"Could not download the '{model_size}' speech model ({last_error}). Check the internet "
+        f"connection and try again, or pick a model that is already downloaded."
+    ) from last_error
 
 
 def transcribe(

@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import threading
 import time
+import traceback
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -96,6 +97,7 @@ def _run_analyze(job_id: str, job: dict) -> None:
         )
         _update(job_id, status="done", message="Done", progress=1.0, result=summary)
     except Exception as err:  # a failed job must never take the worker down
+        traceback.print_exc()
         _update(job_id, status="failed", message=str(err) or err.__class__.__name__)
 
 
@@ -106,6 +108,7 @@ def _run_render(job_id: str, job: dict, n: int) -> None:
                              lambda f: _set_render(job_id, n, progress=round(f, 3)))
         _set_render(job_id, n, status="done", progress=1.0, message="")
     except Exception as err:
+        traceback.print_exc()
         _set_render(job_id, n, status="failed", message=str(err) or err.__class__.__name__)
     _refresh_result(job_id)
 
@@ -271,6 +274,19 @@ def list_jobs() -> list[dict]:
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str) -> dict:
     return _public(_job(job_id))
+
+
+@app.post("/api/jobs/{job_id}/retry")
+def retry_job(job_id: str) -> dict:
+    """Run a failed analysis again with the same source and options."""
+    job = _job(job_id)
+    if job["status"] != "failed":
+        raise HTTPException(409, "Only a failed job can be retried.")
+    if not Path(job["source_path"]).is_file():
+        raise HTTPException(410, "The source video is gone; add it again.")
+    _update(job_id, status="queued", message="Waiting", progress=0.0)
+    _queue.put(("analyze", job_id))
+    return _public(job)
 
 
 @app.delete("/api/jobs/{job_id}")

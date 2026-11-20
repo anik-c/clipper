@@ -194,3 +194,16 @@ def test_render_with_cuts_has_expected_length(tmp_path):
 def test_options_reject_inverted_range():
     with pytest.raises(ValueError):
         Options(min_seconds=50, max_seconds=30)
+
+
+def test_ssl_works_on_worker_threads_after_import():
+    """Model downloads and Claude calls run on the web app's worker thread."""
+    import subprocess
+    import sys
+
+    code = ("import clipper, ssl, threading\n"
+            "ok = []\n"
+            "t = threading.Thread(target=lambda: ok.append(ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)))\n"
+            "t.start(); t.join()\n"
+            "assert ok\n")
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0
