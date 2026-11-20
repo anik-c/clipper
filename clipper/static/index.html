@@ -4,69 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clipper</title>
-<style>
-  :root {
-    --bg: #0e0f13; --panel: #171920; --panel-2: #1f222b; --line: #2b2f3a;
-    --text: #eceef3; --muted: #9299a8; --accent: #ffe500; --accent-ink: #15130a;
-    --bad: #ff6b6b; --good: #5ad19a;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 1120px; margin: 0 auto; padding: 32px 16px 80px; }
-  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.02em; }
-  h1 span { color: var(--accent); }
-  .lede { color: var(--muted); margin: 0 0 24px; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
-  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 28px 16px; text-align: center;
-          cursor: pointer; transition: border-color .15s, background .15s; }
-  .drop.over, .drop:hover { border-color: var(--accent); background: var(--panel-2); }
-  .drop strong { display: block; font-size: 16px; }
-  .drop small { color: var(--muted); }
-  .or { color: var(--muted); text-align: center; margin: 12px 0; font-size: 13px; }
-  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-  input[type=text], input[type=number], select {
-    width: 100%; background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
-    border-radius: 8px; padding: 9px 10px; font: inherit; }
-  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
-  .check { display: flex; align-items: center; gap: 8px; margin-top: 22px; color: var(--text); font-size: 14px; }
-  .actions { display: flex; align-items: center; gap: 14px; margin-top: 18px; flex-wrap: wrap; }
-  button { font: inherit; border: 0; border-radius: 9px; padding: 10px 18px; cursor: pointer;
-           background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
-  button.primary { background: var(--accent); color: var(--accent-ink); font-weight: 700; border-color: var(--accent); }
-  button:disabled { opacity: .5; cursor: not-allowed; }
-  .hint { color: var(--muted); font-size: 13px; }
-  .error { color: var(--bad); }
-  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 36px 0 12px; }
-  .job { margin-bottom: 16px; }
-  .job-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
-  .job-name { font-weight: 600; overflow-wrap: anywhere; }
-  .status { font-size: 13px; color: var(--muted); }
-  .status.failed { color: var(--bad); } .status.done { color: var(--good); }
-  .bar { height: 6px; background: var(--panel-2); border-radius: 3px; margin-top: 12px; overflow: hidden; }
-  .bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
-  .note { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--panel-2); font-size: 13px; color: var(--muted); }
-  .clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; margin-top: 16px; }
-  .clip { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
-          display: flex; flex-direction: column; }
-  .clip video { width: 100%; aspect-ratio: 9 / 16; background: #000; display: block; }
-  .clip-body { padding: 12px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
-  .clip-title { font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
-  .meta { font-size: 12px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; }
-  .score { color: var(--accent-ink); background: var(--accent); border-radius: 5px; padding: 0 6px; font-weight: 700; }
-  .reason { font-size: 13px; color: var(--muted); }
-  .clip-actions { display: flex; gap: 8px; margin-top: auto; }
-  .clip-actions > * { flex: 1; text-align: center; font-size: 13px; padding: 8px 6px; border-radius: 8px;
-                      border: 1px solid var(--line); background: var(--panel); color: var(--text); text-decoration: none; cursor: pointer; }
-  .link { background: none; border: 0; padding: 0; color: var(--muted); font-size: 13px; text-decoration: underline; }
-  .empty { color: var(--muted); }
-</style>
+<link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<main>
+<main id="home">
   <h1>Clip<span>per</span></h1>
-  <p class="lede">Drop in a long gaming, podcast or livestream video. Get back vertical shorts of its best moments, captioned and ready to post.</p>
+  <p class="lede">Drop in a long gaming, podcast or livestream video. Clipper finds its best moments; you place the facecam, style the captions and trim each clip, then export vertical shorts.</p>
 
   <section class="panel">
     <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose a video file">
@@ -85,20 +28,24 @@
       <div><label for="type">Content</label>
         <select id="type"><option value="auto">Detect</option><option value="gaming">Gaming</option>
           <option value="podcast">Podcast</option><option value="stream">Livestream</option></select></div>
-      <div><label for="layout">Framing</label>
-        <select id="layout"><option value="auto">Automatic</option><option value="fill">Crop to fill</option>
-          <option value="square">Square on blur</option><option value="fit">Whole frame on blur</option></select></div>
+      <div><label for="layout">Starting layout</label>
+        <select id="layout"><option value="auto">Automatic</option><option value="facecam_top">Facecam on top</option>
+          <option value="facecam_bottom">Facecam on bottom</option><option value="facecam_pip">Facecam in corner</option>
+          <option value="fill">Crop to fill</option><option value="square">Square on blur</option>
+          <option value="fit">Whole frame on blur</option></select></div>
       <div><label for="model">Transcription quality</label>
-        <select id="model"><option value="tiny">Fastest</option><option value="base" selected>Balanced</option>
-          <option value="small">Better (slower)</option><option value="medium">Best (slowest)</option></select></div>
+        <select id="model"><option value="tiny">Fastest</option><option value="base">Balanced</option>
+          <option value="small" selected>Better</option><option value="medium">Best (slowest)</option>
+          <option value="large-v3-turbo">Best, large model</option></select></div>
       <div><label for="ai">Moment picking</label>
         <select id="ai"><option value="auto">Automatic</option><option value="on">Claude</option>
           <option value="off">Built-in only</option></select></div>
-      <label class="check"><input type="checkbox" id="captions" checked> Burn in captions</label>
+      <label class="check"><input type="checkbox" id="captions" checked> Captions</label>
+      <label class="check"><input type="checkbox" id="auto-render"> Export right away (skip editing)</label>
     </div>
 
     <div class="actions">
-      <button class="primary" id="go">Make clips</button>
+      <button class="primary" id="go">Find clips</button>
       <span class="hint" id="form-status" role="status"></span>
     </div>
   </section>
@@ -107,149 +54,147 @@
   <div id="jobs"><p class="empty">Nothing yet. Clips will appear here.</p></div>
 </main>
 
-<script>
-const $ = (id) => document.getElementById(id);
-const el = (tag, props = {}, children = []) => {
-  const node = Object.assign(document.createElement(tag), props);
-  for (const child of [].concat(children)) node.append(child);
-  return node;
-};
-let chosen = null;
+<!-- ------------------------------------------------------------------ editor -->
+<div id="editor" hidden>
+  <header class="ed-head">
+    <button id="ed-close" type="button" title="Back to all videos (Esc)">← Back</button>
+    <div class="ed-nav">
+      <button id="ed-prev" type="button" title="Previous clip">‹</button>
+      <span id="ed-which"></span>
+      <button id="ed-next" type="button" title="Next clip">›</button>
+    </div>
+    <span id="ed-save" class="hint"></span>
+    <div class="ed-head-actions">
+      <button id="ed-undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
+      <button id="ed-redo" type="button" title="Redo (Ctrl+Shift+Z)">Redo</button>
+      <button id="ed-reset" type="button" title="Back to what analysis suggested">Reset</button>
+      <span id="ed-render-state" class="hint"></span>
+      <button id="ed-render" class="primary" type="button">Export clip</button>
+    </div>
+  </header>
 
-const drop = $("drop"), fileInput = $("file");
-function choose(file) {
-  chosen = file;
-  $("drop-title").textContent = file ? file.name : "Drop a video here or click to choose";
-  $("drop-sub").textContent = file ? (file.size / 1048576).toFixed(0) + " MB" : "MP4, MOV, MKV, WebM";
-  if (file) $("path").value = "";
-}
-drop.onclick = () => fileInput.click();
-drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } };
-fileInput.onchange = () => choose(fileInput.files[0] || null);
-drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
-drop.ondragleave = () => drop.classList.remove("over");
-drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) choose(e.dataTransfer.files[0]); };
-$("path").oninput = () => { if ($("path").value) choose(null); };
+  <div class="ed-body">
+    <section class="ed-stage">
+      <div class="ed-canvas-wrap"><canvas id="ed-canvas" width="540" height="960"></canvas></div>
+      <div class="ed-transport">
+        <button id="ed-play" type="button" title="Play / pause (Space)">▶</button>
+        <span id="ed-time">0:00 / 0:00</span>
+        <button id="ed-mute" type="button" title="Mute">🔊</button>
+      </div>
+      <p class="hint ed-tip">Drag boxes to move them, corners to resize. Drag the caption or title to move it.</p>
+    </section>
 
-function setStatus(text, isError = false) {
-  $("form-status").textContent = text;
-  $("form-status").className = isError ? "hint error" : "hint";
-}
+    <section class="ed-side">
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="layout" class="on">Layout</button>
+        <button role="tab" data-tab="captions">Captions</button>
+        <button role="tab" data-tab="title">Title</button>
+        <button role="tab" data-tab="styles">Styles</button>
+      </nav>
 
-function uploadFile(file) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("PUT", "/api/upload?name=" + encodeURIComponent(file.name));
-    xhr.upload.onprogress = (e) => setStatus("Uploading " + Math.round(100 * e.loaded / e.total) + "%");
-    xhr.onload = () => {
-      let body = {};
-      try { body = JSON.parse(xhr.responseText); } catch {}
-      xhr.status < 300 ? resolve(body) : reject(new Error(body.detail || "Upload failed"));
-    };
-    xhr.onerror = () => reject(new Error("Upload failed. Is the app still running?"));
-    xhr.send(file);
-  });
-}
+      <div class="tab" data-tab="layout">
+        <div class="presets" id="ed-presets">
+          <button data-layout="facecam_top" type="button"><i class="ico ico-top"></i>Face top</button>
+          <button data-layout="facecam_bottom" type="button"><i class="ico ico-bottom"></i>Face bottom</button>
+          <button data-layout="facecam_pip" type="button"><i class="ico ico-pip"></i>Face corner</button>
+          <button data-layout="fill" type="button"><i class="ico ico-fill"></i>Fill</button>
+          <button data-layout="square" type="button"><i class="ico ico-square"></i>Square</button>
+          <button data-layout="fit" type="button"><i class="ico ico-fit"></i>Fit</button>
+        </div>
+        <div class="seg" id="ed-region-pick">
+          <button data-region="main" type="button" class="on">Main video</button>
+          <button data-region="facecam" type="button">Facecam</button>
+        </div>
+        <label class="check small"><input type="checkbox" id="ed-facecam-on"> Show facecam</label>
+        <label>What to show from the original <span class="hint">(drag the box)</span></label>
+        <canvas id="ed-source" width="480" height="270"></canvas>
+        <div class="row">
+          <div><label for="ed-border">Border</label><input type="range" id="ed-border" min="0" max="30"></div>
+          <div><label for="ed-border-color">Border colour</label><input type="color" id="ed-border-color"></div>
+        </div>
+        <div class="row">
+          <div><label for="ed-bg">Background</label>
+            <select data-path="background" id="ed-bg"><option value="blur">Blurred video</option><option value="color">Solid colour</option></select></div>
+          <div><label for="ed-bg-color">Colour</label><input type="color" data-path="background_color" id="ed-bg-color"></div>
+        </div>
+      </div>
 
-function errorText(detail) {
-  if (Array.isArray(detail)) return detail.map((d) => d.msg.replace(/^Value error, /, "")).join("; ");
-  return detail || "Something went wrong";
-}
+      <div class="tab" data-tab="captions" hidden>
+        <label class="check small"><input type="checkbox" data-path="captions.enabled"> Show captions</label>
+        <label>Font</label><select data-path="captions.font" class="font-select"></select>
+        <div class="row">
+          <div><label>Size <output data-for="captions.size"></output></label><input type="range" min="24" max="200" data-path="captions.size"></div>
+          <div><label>Words per line <output data-for="captions.max_words"></output></label><input type="range" min="1" max="8" data-path="captions.max_words"></div>
+        </div>
+        <div class="row three">
+          <div><label>Text</label><input type="color" data-path="captions.color"></div>
+          <div><label>Spoken word</label><input type="color" data-path="captions.highlight"></div>
+          <div><label>Outline</label><input type="color" data-path="captions.outline_color"></div>
+        </div>
+        <div class="row">
+          <div><label>Outline width <output data-for="captions.outline"></output></label><input type="range" min="0" max="20" data-path="captions.outline"></div>
+          <div><label>Shadow <output data-for="captions.shadow"></output></label><input type="range" min="0" max="20" data-path="captions.shadow"></div>
+        </div>
+        <label>Height on screen <output data-for="captions.y" data-pct></output></label>
+        <input type="range" min="0.05" max="0.95" step="0.01" data-path="captions.y">
+        <div class="row">
+          <div><label>Animation</label>
+            <select data-path="captions.animation"><option value="pop">Pop each line</option><option value="bounce">Pop each word</option><option value="none">None</option></select></div>
+          <label class="check small"><input type="checkbox" data-path="captions.uppercase"> UPPER CASE</label>
+        </div>
+        <div class="swatches" id="ed-caption-looks"></div>
+      </div>
 
-$("go").onclick = async () => {
-  const path = $("path").value.trim();
-  if (!chosen && !path) return setStatus("Choose a video or enter a path first.", true);
-  $("go").disabled = true;
-  try {
-    const payload = { options: {
-      num_clips: +$("num").value, min_seconds: +$("min").value, max_seconds: +$("max").value,
-      content_type: $("type").value, layout: $("layout").value, whisper_model: $("model").value,
-      ai: $("ai").value, captions: $("captions").checked } };
-    if (chosen) payload.upload_id = (await uploadFile(chosen)).upload_id; else payload.path = path;
-    const res = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-    const body = await res.json();
-    if (!res.ok) throw new Error(errorText(body.detail));
-    setStatus("Added. Progress is shown below.");
-    choose(null); fileInput.value = ""; $("path").value = "";
-    refresh();
-  } catch (err) {
-    setStatus(err.message, true);
-  } finally {
-    $("go").disabled = false;
-  }
-};
+      <div class="tab" data-tab="title" hidden>
+        <label class="check small"><input type="checkbox" data-path="title.enabled"> Show title</label>
+        <label>Text</label><input type="text" data-path="title.text" maxlength="200">
+        <label>Font</label><select data-path="title.font" class="font-select"></select>
+        <div class="row">
+          <div><label>Size <output data-for="title.size"></output></label><input type="range" min="24" max="160" data-path="title.size"></div>
+          <div><label>Outline width <output data-for="title.outline"></output></label><input type="range" min="0" max="20" data-path="title.outline"></div>
+        </div>
+        <div class="row">
+          <div><label>Text</label><input type="color" data-path="title.color"></div>
+          <div><label>Outline</label><input type="color" data-path="title.outline_color"></div>
+        </div>
+        <label>Height on screen <output data-for="title.y" data-pct></output></label>
+        <input type="range" min="0.03" max="0.95" step="0.01" data-path="title.y">
+        <label>Show for</label>
+        <select id="ed-title-time"><option value="3">First 3 seconds</option><option value="4">First 4 seconds</option>
+          <option value="6">First 6 seconds</option><option value="whole">The whole clip</option></select>
+      </div>
 
-const fmtTime = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+      <div class="tab" data-tab="styles" hidden>
+        <p class="hint">A style is this clip's layout, captions and title look (not the title text).</p>
+        <label>Copy this clip's style to every other clip of this video</label>
+        <div class="checks">
+          <label class="check small"><input type="checkbox" data-part="layout" checked> Layout</label>
+          <label class="check small"><input type="checkbox" data-part="captions" checked> Captions</label>
+          <label class="check small"><input type="checkbox" data-part="title" checked> Title look</label>
+        </div>
+        <button id="ed-apply-all" type="button">Apply to all clips</button>
+        <label for="ed-preset-name" class="spaced">Save as a style for future videos</label>
+        <div class="inline"><input type="text" id="ed-preset-name" placeholder="My stream style" maxlength="60">
+          <button id="ed-preset-save" type="button">Save</button></div>
+        <ul id="ed-preset-list" class="preset-list"></ul>
+        <span id="ed-style-status" class="hint" role="status"></span>
+      </div>
+    </section>
+  </div>
 
-function clipCard(job, clip) {
-  const src = `/media/${job.id}/${clip.file}`;
-  const caption = [clip.title, clip.description, clip.hashtags.join(" ")].filter(Boolean).join("\n\n");
-  const copy = el("button", { textContent: "Copy caption", type: "button" });
-  copy.onclick = async () => {
-    try { await navigator.clipboard.writeText(caption); copy.textContent = "Copied"; }
-    catch { copy.textContent = "Copy failed"; }
-    setTimeout(() => (copy.textContent = "Copy caption"), 1500);
-  };
-  return el("article", { className: "clip" }, [
-    el("video", { src, poster: `/media/${job.id}/${clip.thumbnail}`, controls: true, preload: "none", playsInline: true }),
-    el("div", { className: "clip-body" }, [
-      el("div", { className: "clip-title", textContent: clip.title || "Untitled clip" }),
-      el("div", { className: "meta" }, [
-        el("span", { className: "score", textContent: Math.round(clip.score), title: "Predicted strength, 0-100" }),
-        el("span", { textContent: Math.round(clip.duration) + "s" }),
-        el("span", { textContent: "from " + fmtTime(clip.start) }),
-        el("span", { textContent: clip.picked_by === "ai" ? "picked by Claude" : "built-in scoring" }),
-      ]),
-      el("div", { className: "reason", textContent: clip.reason }),
-      el("div", { className: "clip-actions" }, [
-        el("a", { href: src + "?download=1", textContent: "Download" }), copy,
-      ]),
-    ]),
-  ]);
-}
+  <section class="ed-bottom">
+    <div class="ed-tools">
+      <button id="ed-in" type="button" title="Start the clip at the playhead (I)">Set start <kbd>I</kbd></button>
+      <button id="ed-out" type="button" title="End the clip at the playhead (O)">Set end <kbd>O</kbd></button>
+      <button id="ed-cut" type="button" title="Remove the selected part (X)">Cut selection <kbd>X</kbd></button>
+      <button id="ed-keep" type="button" title="Bring back cut parts inside the selection">Restore selection</button>
+      <span class="hint" id="ed-tl-hint">Drag on the timeline or select words to choose a part. Drag the yellow handles to trim.</span>
+    </div>
+    <canvas id="ed-timeline" height="84"></canvas>
+    <div id="ed-words" class="words" aria-label="Transcript"></div>
+  </section>
+</div>
 
-const rendered = new Map();  // job id -> signature, so playing videos are not rebuilt on every poll
-function jobCard(job) {
-  const label = { queued: "Waiting", running: job.message, done: `${job.result?.clips.length ?? 0} clips`, failed: "Failed: " + job.message }[job.status];
-  const remove = el("button", { className: "link", textContent: "Remove", type: "button" });
-  remove.onclick = async () => { await fetch("/api/jobs/" + job.id, { method: "DELETE" }); refresh(); };
-  const card = el("section", { className: "panel job" }, [
-    el("div", { className: "job-head" }, [
-      el("span", { className: "job-name", textContent: job.name }),
-      el("span", {}, [el("span", { className: "status " + job.status, textContent: label }), " ",
-                      job.status === "running" ? "" : remove]),
-    ]),
-  ]);
-  card.dataset.id = job.id;
-  if (job.status === "running" || job.status === "queued")
-    card.append(el("div", { className: "bar" }, el("i", { style: `width:${Math.round(job.progress * 100)}%` })));
-  if (job.result?.note) card.append(el("div", { className: "note", textContent: job.result.note }));
-  if (job.result) card.append(el("div", { className: "clips" }, job.result.clips.map((c) => clipCard(job, c))));
-  return card;
-}
-
-async function refresh() {
-  let jobs;
-  try { jobs = await (await fetch("/api/jobs")).json(); } catch { return; }
-  const root = $("jobs");
-  if (!jobs.length) { rendered.clear(); root.replaceChildren(el("p", { className: "empty", textContent: "Nothing yet. Clips will appear here." })); return; }
-  root.querySelector(".empty")?.remove();
-  const ids = new Set(jobs.map((j) => j.id));
-  for (const node of [...root.children]) if (!ids.has(node.dataset.id)) { rendered.delete(node.dataset.id); node.remove(); }
-  jobs.forEach((job, i) => {
-    const sig = [job.status, job.message, job.progress].join("|");
-    let node = root.querySelector(`[data-id="${job.id}"]`);
-    if (!node || rendered.get(job.id) !== sig) {
-      const fresh = jobCard(job);
-      node ? node.replaceWith(fresh) : root.append(fresh);
-      node = fresh;
-      rendered.set(job.id, sig);
-    }
-    if (root.children[i] !== node) root.insertBefore(node, root.children[i]);
-  });
-}
-refresh();
-setInterval(refresh, 1500);
-</script>
+<script type="module" src="/static/app.js"></script>
 </body>
 </html>

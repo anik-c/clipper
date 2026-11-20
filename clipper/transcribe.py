@@ -25,6 +25,24 @@ def _chunk_bounds(total: float, db: np.ndarray) -> list[tuple[float, float]]:
     return list(zip(cuts[:-1], cuts[1:]))
 
 
+def load_model(model_size: str):
+    """Whisper on the GPU when CUDA is there, else int8 on the CPU. A model downloaded once is
+    loaded offline, so a flaky network never stops a run."""
+    from faster_whisper import WhisperModel
+
+    try:
+        import ctranslate2
+        cuda = ctranslate2.get_cuda_device_count() > 0
+    except Exception:  # noqa: BLE001 - any CUDA probing failure means CPU
+        cuda = False
+    kwargs = ({"device": "cuda", "compute_type": "float16"} if cuda else
+              {"device": "cpu", "compute_type": "int8", "cpu_threads": max(1, (os.cpu_count() or 4) - 1)})
+    try:
+        return WhisperModel(model_size, local_files_only=True, **kwargs)
+    except Exception:  # noqa: BLE001 - not downloaded yet (or a CUDA load problem): fetch it
+        return WhisperModel(model_size, **kwargs)
+
+
 def transcribe(
     pcm: np.ndarray,
     db: np.ndarray,
@@ -32,14 +50,11 @@ def transcribe(
     language: str | None = None,
     progress: Callable[[float], None] = lambda f: None,
 ) -> tuple[list[Segment], str | None]:
-    from faster_whisper import WhisperModel
-
     total = len(pcm) / SAMPLE_RATE
     if total < 0.5:
         return [], language
 
-    model = WhisperModel(model_size, device="cpu", compute_type="int8",
-                         cpu_threads=max(1, (os.cpu_count() or 4) - 1))
+    model = load_model(model_size)
     segments: list[Segment] = []
     for start, end in _chunk_bounds(total, db):
         audio = np.asarray(pcm[int(start * SAMPLE_RATE):int(end * SAMPLE_RATE)], dtype=np.float32) / 32768.0

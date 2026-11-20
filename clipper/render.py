@@ -1,14 +1,17 @@
-"""Cut one clip and reframe it to 1080x1920 with burned-in captions."""
+"""Render one edited clip to a 1080x1920 MP4 with burned-in captions."""
 
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
-from .captions import HEIGHT, WIDTH
-from .media import MediaInfo, h264_encoder_args, run
+from . import captions, filtergraph, media
+from .facecam import FaceInfo
+from .media import MediaInfo, run
+from .models import EditDecision, Word
 
 
 def _even(value: float) -> int:
@@ -42,82 +45,58 @@ def find_face_x(video: Path, start: float, duration: float, info: MediaInfo) -> 
     return float(np.median(centres))
 
 
-def choose_layout(requested: str, info: MediaInfo, face_x: float | None) -> str:
+def default_layout(requested: str, info: MediaInfo, face_x: float | None, faces: FaceInfo,
+                   content_type: str) -> str:
     if requested != "auto":
         return requested
     if info.width / info.height <= 0.6:  # already vertical
         return "fill"
+    if faces.overlay is not None and content_type in ("gaming", "stream"):
+        return "facecam_top"  # streamer overlay over gameplay: face on top, game below
     # A steady face means a talking-head shot that survives a tight crop; otherwise keep
     # more of the frame (gameplay, screen shares) over a blurred backdrop.
     return "fill" if face_x is not None else "square"
 
 
-def _video_filter(layout: str, info: MediaInfo, face_x: float | None) -> str:
-    sw, sh = info.width, info.height
-    if layout == "fill":
-        target = WIDTH / HEIGHT
-        if sw / sh > target:
-            cw, ch = _even(sh * target), sh
-            centre = (face_x if face_x is not None else 0.5) * sw
-            x, y = int(min(max(centre - cw / 2, 0), sw - cw)), 0
-        else:
-            cw, ch = sw, _even(sw / target)
-            x, y = 0, (sh - ch) // 2
-        return f"[0:v]crop={cw}:{ch}:{x}:{y},scale={WIDTH}:{HEIGHT},setsar=1[framed]"
-
-    if layout == "square" and sw > sh:
-        centre = (face_x if face_x is not None else 0.5) * sw
-        x = int(min(max(centre - sh / 2, 0), sw - sh))
-        foreground = f"crop={sh}:{sh}:{x}:0,scale={WIDTH}:{WIDTH}"
-    else:  # "fit": the whole frame
-        foreground = f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease:force_divisible_by=2"
-    # Blur at quarter resolution: far cheaper and it is a blur anyway.
-    return (
-        "[0:v]split=2[bg0][fg0];"
-        f"[bg0]scale={WIDTH // 4}:{HEIGHT // 4}:force_original_aspect_ratio=increase,"
-        f"crop={WIDTH // 4}:{HEIGHT // 4},boxblur=10:2,eq=brightness=-0.12,"
-        f"scale={WIDTH}:{HEIGHT}[bg];"
-        f"[fg0]{foreground},setsar=1[fg];"
-        "[bg][fg]overlay=(W-w)/2:(H-h)/2[framed]"
-    )
-
-
-def render_clip(
+def render_edit(
     video: Path,
     out: Path,
-    start: float,
-    duration: float,
+    ed: EditDecision,
     info: MediaInfo,
-    layout: str,
-    face_x: float | None,
-    ass_text: str | None,
+    words: list[Word],
+    progress: Callable[[float], None] = lambda f: None,
 ) -> None:
     """Encode one clip. The subtitle file lives next to the output and ffmpeg runs from
     that directory, which sidesteps filtergraph escaping of arbitrary paths."""
     out.parent.mkdir(parents=True, exist_ok=True)
-    graph = _video_filter(layout, info, face_x)
     ass_file = out.with_suffix(".ass")
-    if ass_text:
+    tmp = out.with_name(out.stem + ".part.mp4")
+    ass_text = None
+    if ed.captions.enabled or (ed.title.enabled and ed.title.text.strip()):
+        ass_text = captions.build_ass(words, ed.duration, ed.captions, ed.title)
         ass_file.write_text(ass_text, encoding="utf-8")
-        graph += f";[framed]ass={ass_file.name}[captioned]"
-        last = "captioned"
-    else:
-        last = "framed"
-    if info.fps > 60.5:
-        graph += f";[{last}]fps=60[out]"
-        last = "out"
+    enc = media.encoder()
+    graph = filtergraph.build(ed, info.width, info.height, info.fps, info.has_audio,
+                              ass_file.name if ass_text else None)
+    fg, video_label = graph.filter, graph.video_label
+    if enc.upload:
+        fg += f";[{video_label}]format=nv12,{enc.upload}[hw]"
+        video_label = "hw"
 
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-           "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(Path(video).resolve()),
-           "-filter_complex", graph, "-map", f"[{last}]"]
-    if info.has_audio:
-        cmd += ["-map", "0:a:0", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
-                "-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
-    cmd += [*h264_encoder_args(), "-pix_fmt", "yuv420p", "-movflags", "+faststart", out.name]
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *enc.pre_input,
+           "-ss", f"{ed.start:.3f}", "-t", f"{ed.end - ed.start + 0.5:.3f}", "-i", str(Path(video).resolve()),
+           "-filter_complex", fg, "-map", f"[{video_label}]"]
+    if graph.audio_label:
+        cmd += ["-map", f"[{graph.audio_label}]", "-c:a", "aac", "-b:a", "192k"]
+    if not enc.upload:
+        cmd += ["-pix_fmt", "yuv420p"]
+    cmd += [*enc.args, "-movflags", "+faststart", tmp.name]
     try:
-        run(cmd, cwd=out.parent)
+        media.run_with_progress(cmd, graph.duration, progress, cwd=out.parent)
+        tmp.replace(out)
     finally:
         ass_file.unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
 
 
 def render_thumbnail(clip: Path, out: Path, at: float) -> None:

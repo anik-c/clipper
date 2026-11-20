@@ -1,8 +1,9 @@
 import numpy as np
 import pytest
 
-from clipper import captions, highlights, signals
-from clipper.models import Options, Segment, Word
+from clipper import captions, facecam, filtergraph, highlights, layouts, media, render, signals
+from clipper.models import (CaptionStyle, EditDecision, Options, Rect, Region, Segment, TitleStyle, Word,
+                            kept_ranges, source_to_output)
 from clipper.transcribe import to_sentences
 
 
@@ -92,16 +93,102 @@ def test_model_clip_is_fitted_to_length_limits():
     assert too_short.end <= 200 and too_short.duration >= 19.9
 
 
+def _edit(start=100, end=110, **kw):
+    full = Rect(x=0, y=0, w=1, h=1)
+    return EditDecision(start=start, end=end, main=Region(src=full, dst=full), **kw)
+
+
 def test_captions_highlight_each_word_and_strip_markup():
     seg = _segment(100, "Hello {evil} world, this is great!")
-    words = captions.clip_words([seg], 100, 110)
-    assert [w.text for w in words] == ["HELLO", "EVIL", "WORLD", "THIS", "IS", "GREAT"]
+    words = captions.edit_words([seg], _edit())
+    assert [w.text for w in words] == ["Hello", "evil", "world", "this", "is", "great"]
     assert words[0].start == 0
-    ass = captions.build_ass(words, 10, title="My {title}")
+    ass = captions.build_ass(words, 10, CaptionStyle(), TitleStyle(text="My {title}"))
     events = [line for line in ass.splitlines() if line.startswith("Dialogue: 0")]
     assert len(events) == len(words)
-    assert "My title" in ass and "{evil}" not in ass
-    assert all(line.count(captions.HIGHLIGHT) == 1 for line in events)
+    assert "My title" in ass and "{evil}" not in ass and "HELLO" in ass
+    assert all(line.count("&H00E5FF&") == 1 for line in events)  # #FFE500 in ASS byte order
+
+
+def test_caption_style_is_applied():
+    seg = _segment(0, "one two three four five six")
+    style = CaptionStyle(color="#112233", highlight="#445566", max_words=2, uppercase=False, y=0.25, size=120)
+    ass = captions.build_ass(captions.edit_words([seg], _edit(0, 10)), 10, style, TitleStyle(enabled=False))
+    assert "Caption,Montserrat Black,120,&H00332211" in ass
+    assert "\\pos(540,480)" in ass and "one" in ass and "ONE" not in ass
+    first_group = [l for l in ass.splitlines() if l.startswith("Dialogue: 0")][0]
+    assert first_group.endswith("{\\c&H665544&}one{\\c&H332211&} two")
+
+
+def test_cuts_remove_words_and_shift_later_ones():
+    seg = _segment(0, "a b c d e f g h i j")  # word i starts at 0.4*i
+    ed = _edit(0, 4, cuts=[(0.75, 1.55)])     # removes c (0.8) d (1.2)
+    words = captions.edit_words([seg], ed)
+    assert [w.text for w in words] == ["a", "b", "e", "f", "g", "h", "i", "j"]
+    assert words[2].start == pytest.approx(1.6 - 0.8)
+    assert ed.duration == pytest.approx(3.2)
+
+
+def test_edit_ranges_merge_and_map_times():
+    ed = _edit(10, 40, cuts=[(15, 20), (18, 22), (39, 50), (5, 6)])
+    assert ed.cuts == [(15.0, 22.0), (39.0, 40.0)]
+    ranges = kept_ranges(ed)
+    assert ranges == [(10.0, 15.0), (22.0, 39.0)]
+    assert source_to_output(25, ranges) == pytest.approx(8)
+    assert source_to_output(16, ranges) is None
+
+
+def test_edit_rejects_nonsense():
+    with pytest.raises(ValueError):
+        _edit(10, 10.5)
+    with pytest.raises(ValueError):
+        _edit(10, 20, cuts=[(10, 19.5)])
+    with pytest.raises(ValueError):
+        Rect(x=0, y=0, w=1.5, h=1)
+    with pytest.raises(ValueError):
+        CaptionStyle(color="red")
+
+
+@pytest.mark.parametrize("layout", ["fill", "fit", "square", "facecam_top", "facecam_bottom", "facecam_pip"])
+@pytest.mark.parametrize("size", [(1920, 1080), (1280, 720), (1080, 1920), (1366, 766)])
+def test_presets_give_valid_crops(layout, size):
+    sw, sh = size
+    face = Rect(x=0.8, y=0.7, w=0.08, h=0.14)
+    main, cam = layouts.preset(layout, sw / sh, 0.3, face, facecam.overlay_from_face(face))
+    assert (cam is not None) == layout.startswith("facecam")
+    for region in filter(None, (main, cam)):
+        w, h, x, y = filtergraph.crop_box(region.src, region.dst, sw, sh)
+        dw, dh, dx, dy = filtergraph.dst_box(region.dst)
+        assert w % 2 == 0 and h % 2 == 0 and 0 <= x <= sw - w and 0 <= y <= sh - h
+        assert abs(w / h - dw / dh) < 0.03  # no stretching
+        assert dx + dw <= 1080 and dy + dh <= 1920
+
+
+def test_filtergraph_with_cuts_and_facecam():
+    main, cam = layouts.preset("facecam_top", 16 / 9)
+    ed = EditDecision(start=10, end=30, cuts=[(12, 13), (20, 25)], layout="facecam_top", main=main, facecam=cam)
+    g = filtergraph.build(ed, 1920, 1080, 30, True, "clip.ass")
+    assert g.duration == pytest.approx(14)
+    assert "concat=n=3:v=1:a=1" in g.filter and "trim=start=3.000:end=10.000" in g.filter
+    assert "overlay=0:0" in g.filter and "ass=clip.ass" in g.filter  # facecam drawn over the game
+    assert g.audio_label == "aout"
+    g = filtergraph.build(_edit(0, 5), 1920, 1080, 120, False, None)
+    assert "concat" not in g.filter and "fps=60" in g.filter and g.audio_label is None
+
+
+def test_render_with_cuts_has_expected_length(tmp_path):
+    src = tmp_path / "src.mp4"
+    media.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=8",
+               "-f", "lavfi", "-i", "sine=f=440:d=8", "-pix_fmt", "yuv420p", *media.encoder().args, "-c:a", "aac", str(src)])
+    info = media.probe(src)
+    main, cam = layouts.preset("facecam_bottom", info.width / info.height)
+    ed = EditDecision(start=1, end=7, cuts=[(2, 3), (4, 4.5)], layout="facecam_bottom", main=main, facecam=cam,
+                      title=TitleStyle(text="Hello"))
+    out = tmp_path / "clip.mp4"
+    render.render_edit(src, out, ed, info, [Word(0.2, 0.6, "hi")])
+    got = media.probe(out)
+    assert (got.width, got.height) == (1080, 1920) and got.has_audio
+    assert got.duration == pytest.approx(4.5, abs=0.15)
 
 
 def test_options_reject_inverted_range():
