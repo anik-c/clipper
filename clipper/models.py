@@ -134,6 +134,7 @@ class CaptionStyle(BaseModel):
     y: float = Field(0.70, ge=0.05, le=0.95)  # vertical centre of the caption on the canvas
     max_words: int = Field(3, ge=1, le=8)
     uppercase: bool = True
+    censor: bool = True  # mask profanity as f***, s*** in burned-in captions
     animation: Literal["pop", "bounce", "none"] = "pop"
 
     _check_color = field_validator("color", "highlight", "outline_color")(classmethod(lambda cls, v: _color(v)))

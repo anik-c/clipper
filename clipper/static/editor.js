@@ -77,12 +77,12 @@ function captionGroups() {
   if (S.wordsCache.key === key) return S.wordsCache.groups;
   const ranges = keptRanges(ed);
   const words = [];
-  for (const [s, e, text] of S.data.words) {
+  for (const [s, e, text, censored] of S.data.words) {
     const begin = srcToOut(s, ranges);
     if (begin === null || !text) continue;
     let finish = srcToOut(Math.min(e, ed.end) - 1e-3, ranges);
     if (finish === null || finish < begin) finish = begin + 0.15;
-    words.push({ start: begin, end: finish, text });
+    words.push({ start: begin, end: finish, text, censored: censored ?? text });
   }
   const maxChars = Math.max(10, 6 * c.max_words);
   const groups = []; let cur = [];
@@ -215,7 +215,7 @@ function draw() {
     if (g) {
       let wi = 0;
       g.forEach((w, i) => { if (w.start <= tOut) wi = i; });
-      const texts = g.map((w) => (c.uppercase ? w.text.toUpperCase() : w.text));
+      const texts = g.map((w) => (c.censor ? w.censored : w.text)).map((t) => (c.uppercase ? t.toUpperCase() : t));
       const colors = g.map((_, i) => (i === wi ? c.highlight : c.color));
       const since = tOut - (c.animation === "bounce" ? g[wi].start : g[0].start);
       const scale = c.animation !== "none" && playing() && since >= 0 && since < 0.09 ? 0.85 + 0.15 * since / 0.09 : 1;

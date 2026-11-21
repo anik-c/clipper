@@ -52,6 +52,38 @@ def clean_word(text: str) -> str:
     return text.strip(" \t.,;:!?\"“”()[]-–—…")
 
 
+# Masked wherever they appear inside a word ("bullshit", "motherfucker").
+_PROFANE_ANYWHERE = ("fuck", "shit", "cunt", "nigger", "nigga", "faggot")
+# Masked when the word starts with them ("bitches", "dickhead"); kept out of the "anywhere"
+# list so ordinary words such as "class", "Dickens" or "cockpit" are left alone.
+_PROFANE_PREFIX = ("bitch", "asshole", "bastard", "dickhead", "cocksucker", "pussy", "whore",
+                   "slut", "twat", "wank", "fag", "retard", "jackass", "dumbass", "goddamn")
+# Masked only as the whole word.
+_PROFANE_EXACT = {"ass", "asses", "arse", "dick", "dicks", "cock", "cocks", "piss", "pissed",
+                  "crap", "damn", "tits", "titties", "prick", "bollocks", "wtf", "stfu", "fk", "fck", "sht"}
+
+
+def is_profane(text: str) -> bool:
+    w = re.sub(r"[^a-z]", "", text.lower())
+    return bool(w) and (w in _PROFANE_EXACT or w.startswith(_PROFANE_PREFIX)
+                        or any(bad in w for bad in _PROFANE_ANYWHERE))
+
+
+def censor_word(text: str) -> str:
+    """'fuck' -> 'f***', 'Shitty' -> 'S*****': first letter kept, the other letters starred."""
+    if not is_profane(text):
+        return text
+    seen = False
+    out = []
+    for ch in text:
+        if ch.isalpha():
+            out.append(ch if not seen else "*")
+            seen = True
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def _escape(text: str) -> str:
     return re.sub(r"[{}\\]", "", text).replace("\n", " ").strip()
 
@@ -116,7 +148,8 @@ def build_ass(words: list[Word], duration: float, cap: CaptionStyle | None = Non
             finish = group[wi + 1].start if wi + 1 < len(group) else group_end
             if finish <= begin:
                 continue
-            texts = [w.text.upper() if cap.uppercase else w.text for w in group]
+            texts = [censor_word(w.text) if cap.censor else w.text for w in group]
+            texts = [t.upper() if cap.uppercase else t for t in texts]
             parts = [f"{{\\c{hi}}}{t}{{\\c{base}}}" if i == wi else t for i, t in enumerate(texts)]
             animate = pop if cap.animation == "bounce" or (cap.animation == "pop" and wi == 0) else ""
             lines.append(f"Dialogue: 0,{_time(begin)},{_time(finish)},Caption,,0,0,0,,{{{pos}{animate}}}{' '.join(parts)}\n")

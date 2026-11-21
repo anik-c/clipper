@@ -183,6 +183,20 @@ def test_caption_style_is_applied():
     assert first_group.endswith("{\\c&H665544&}one{\\c&H332211&} two")
 
 
+def test_captions_censor_profanity():
+    assert captions.censor_word("fuck") == "f***"
+    assert captions.censor_word("Shit") == "S***"
+    assert captions.censor_word("motherfucking") == "m************"
+    assert captions.censor_word("bullshit") == "b*******"
+    for clean in ("class", "assume", "Dickens", "cockpit", "hello", "shift"):
+        assert captions.censor_word(clean) == clean
+    words = captions.edit_words([_segment(0, "what the fuck is this shit")], _edit(0, 10))
+    ass = captions.build_ass(words, 10, CaptionStyle(), TitleStyle(enabled=False))
+    assert "F***" in ass and "S***" in ass and "FUCK" not in ass and "SHIT" not in ass
+    raw = captions.build_ass(words, 10, CaptionStyle(censor=False), TitleStyle(enabled=False))
+    assert "FUCK" in raw
+
+
 def test_cuts_remove_words_and_shift_later_ones():
     seg = _segment(0, "a b c d e f g h i j")  # word i starts at 0.4*i
     ed = _edit(0, 4, cuts=[(0.75, 1.55)])     # removes c (0.8) d (1.2)

@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from . import layouts, llm, pipeline
-from .captions import clean_word
+from .captions import censor_word, clean_word
 from .facecam import FaceInfo
 from .models import CaptionStyle, EditDecision, Options, TitleStyle
 
@@ -333,7 +333,7 @@ def editor_data(job_id: str, n: int) -> dict:
     return {
         "clip": entry,
         "edit": pipeline.load_edit(folder, n).model_dump(mode="json"),
-        "words": [[round(a, 3), round(b, 3), clean_word(t)] for a, b, t in words],
+        "words": [[round(a, 3), round(b, 3), clean_word(t), censor_word(clean_word(t))] for a, b, t in words],
         "envelope": {"hop": hop, "start": int(p_start / hop) * hop, "values": envelope},
         "source": {"width": summary["width"], "height": summary["height"], "duration": summary["duration"]},
         "faces": summary.get("faces"),
