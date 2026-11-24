@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from clipper import captions, facecam, filtergraph, highlights, layouts, llm, media, render, signals
-from clipper.models import (CaptionStyle, EditDecision, Options, Rect, Region, Segment, TitleStyle, Word,
+from clipper.models import (LOOKS, CaptionStyle, EditDecision, Effects, Options, Rect, Region, Segment, TitleStyle, Word,
                             kept_ranges, source_to_output)
 from clipper.transcribe import to_sentences
 
@@ -253,6 +253,26 @@ def test_filtergraph_with_cuts_and_facecam():
     assert "concat" not in g.filter and "fps=60" in g.filter and g.audio_label is None
 
 
+def test_effects_in_filtergraph():
+    ed = _edit(0, 12)
+    g = filtergraph.build(ed, 1920, 1080, 30, True, "clip.ass")
+    assert not any(f in g.filter for f in ("zoompan", "colorchannelmixer", "vignette", "fade=", "color=c="))
+    ed.effects = Effects(look="bw", vignette=True, zoom="punch", fade=True, progress="top", progress_color="#ff0000")
+    g = filtergraph.build(ed, 1920, 1080, 30, True, "clip.ass")
+    f = g.filter
+    # Effects come before the captions so the text is never zoomed, tinted or darkened.
+    assert f.index("zoompan") < f.index("colorchannelmixer") < f.index("vignette") < f.index("ass=clip.ass")
+    assert "color=c=#FF0000" in f and "overlay=x='-w+w*t/12.000':y=0" in f
+    assert "fade=t=out:st=11.600" in f and "afade=t=out:st=11.600" in f
+    assert set(filtergraph.LOOKS) == set(LOOKS) - {"none"}
+
+
+def test_punch_zoom_toggles_at_cuts_and_in_long_stretches():
+    assert filtergraph.punch_segments([3.0]) == []                       # short clip: no punch
+    assert filtergraph.punch_segments([3.0, 3.0]) == [(3.0, 6.0)]        # zoom in after the cut
+    assert filtergraph.punch_segments([12.0]) == [(4.0, 8.0)]            # every ~4 s otherwise
+
+
 def test_render_with_cuts_has_expected_length(tmp_path):
     src = tmp_path / "src.mp4"
     media.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=8",
@@ -260,7 +280,8 @@ def test_render_with_cuts_has_expected_length(tmp_path):
     info = media.probe(src)
     main, cam = layouts.preset("facecam_bottom", info.width / info.height)
     ed = EditDecision(start=1, end=7, cuts=[(2, 3), (4, 4.5)], layout="facecam_bottom", main=main, facecam=cam,
-                      title=TitleStyle(text="Hello"))
+                      title=TitleStyle(text="Hello"),
+                      effects=Effects(look="warm", vignette=True, zoom="slow", fade=True, progress="bottom"))
     out = tmp_path / "clip.mp4"
     render.render_edit(src, out, ed, info, [Word(0.2, 0.6, "hi")])
     got = media.probe(out)

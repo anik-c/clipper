@@ -22,10 +22,10 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from . import layouts, llm, pipeline
+from . import filtergraph, layouts, llm, pipeline
 from .captions import censor_word, clean_word
 from .facecam import FaceInfo
-from .models import CaptionStyle, EditDecision, Options, TitleStyle
+from .models import CaptionStyle, EditDecision, Effects, Options, TitleStyle
 
 DATA = Path(os.environ.get("CLIPPER_DATA", "data")).resolve()
 JOBS = DATA / "jobs"
@@ -340,6 +340,7 @@ def editor_data(job_id: str, n: int) -> dict:
         "proxy": f"/media/{job_id}/{entry['proxy']}",
         "render": job.get("renders", {}).get(str(n)),
         "clip_count": len(summary["clips"]),
+        "looks": filtergraph.LOOKS,
     }
 
 
@@ -409,7 +410,7 @@ def render_all(job_id: str) -> dict:
 
 class StyleCopy(BaseModel):
     source: int
-    parts: list[Literal["captions", "title", "layout"]] = ["captions", "title", "layout"]
+    parts: list[Literal["captions", "title", "layout", "effects"]] = ["captions", "title", "layout", "effects"]
 
 
 def _apply_style(target: EditDecision, style: dict, parts: list[str], regions_for) -> EditDecision:
@@ -419,6 +420,8 @@ def _apply_style(target: EditDecision, style: dict, parts: list[str], regions_fo
     if "title" in parts and style.get("title"):
         title = TitleStyle(**{**style["title"], "text": target.title.text}).model_dump()
         data["title"] = title
+    if "effects" in parts and style.get("effects"):
+        data["effects"] = Effects(**style["effects"]).model_dump()
     if "layout" in parts and style.get("layout"):
         data["layout"] = style["layout"]
         data["background"] = style.get("background", data["background"])
@@ -444,6 +447,7 @@ def _regions_for(job: dict, entry: dict):
 def _style_of(ed: EditDecision) -> dict:
     return {
         "captions": ed.captions.model_dump(),
+        "effects": ed.effects.model_dump(),
         "title": ed.title.model_dump(exclude={"text"}),
         "layout": ed.layout, "background": ed.background, "background_color": ed.background_color,
         "main": ed.main.model_dump(), "facecam": ed.facecam.model_dump() if ed.facecam else None,
@@ -452,7 +456,7 @@ def _style_of(ed: EditDecision) -> dict:
 
 @app.post("/api/jobs/{job_id}/apply-style")
 def apply_style(job_id: str, body: StyleCopy) -> dict:
-    """Copy one clip's caption/title/layout style to every other clip of the video."""
+    """Copy one clip's caption/title/layout/effects style to every other clip of the video."""
     job = _job(job_id)
     _clip(job, body.source)
     folder = JOBS / job_id
@@ -493,6 +497,7 @@ def save_preset(body: Preset) -> list[dict]:
     try:  # validate the parts a preset carries
         CaptionStyle(**body.style.get("captions", {}))
         TitleStyle(**body.style.get("title", {}))
+        Effects(**body.style.get("effects", {}))
     except ValidationError as err:
         raise HTTPException(400, "Invalid style.") from err
     presets = [p for p in _load_presets() if p["name"] != body.name] + [body.model_dump()]
@@ -517,7 +522,7 @@ def apply_preset(job_id: str, n: int, body: Preset) -> dict:
     entry = _clip(job, n)
     folder = JOBS / job_id
     try:
-        ed = _apply_style(pipeline.load_edit(folder, n), body.style, ["captions", "title", "layout"],
+        ed = _apply_style(pipeline.load_edit(folder, n), body.style, ["captions", "title", "layout", "effects"],
                           _regions_for(job, entry))
     except (ValidationError, KeyError, ValueError) as err:
         raise HTTPException(400, "This preset does not fit this clip.") from err

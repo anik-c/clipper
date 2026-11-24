@@ -97,6 +97,8 @@ kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-
 .presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .presets button { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; padding: 8px 4px; }
 .presets button.on { border-color: var(--accent); color: var(--accent); }
+.presets.looks button { padding: 0 0 6px; overflow: hidden; }
+.presets.looks canvas { width: 100%; aspect-ratio: 9 / 16; max-height: 96px; object-fit: cover; display: block; background: #222; }
 .ico { width: 22px; height: 38px; border: 2px solid currentColor; border-radius: 3px; position: relative; display: block; }
 .ico::after { content: ""; position: absolute; background: currentColor; opacity: .55; }
 .ico-top::after { left: 0; right: 0; top: 0; height: 38%; }

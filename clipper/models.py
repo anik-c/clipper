@@ -154,6 +154,23 @@ class TitleStyle(BaseModel):
     _check_color = field_validator("color", "outline_color")(classmethod(lambda cls, v: _color(v)))
 
 
+LOOKS = ("none", "vivid", "warm", "cool", "bw", "vintage", "moody")
+
+
+class Effects(BaseModel):
+    """Whole-frame effects. Captions and the title are drawn on top, so the colour look,
+    vignette and zoom never touch the text."""
+
+    look: Literal["none", "vivid", "warm", "cool", "bw", "vintage", "moody"] = "none"
+    vignette: bool = False
+    zoom: Literal["none", "slow", "punch"] = "none"  # slow push-in, or punch-ins that alternate
+    fade: bool = False  # fade in from and out to black (picture and sound)
+    progress: Literal["off", "top", "bottom"] = "off"  # a bar that fills as the clip plays
+    progress_color: Color = "#FFE500"
+
+    _check_color = field_validator("progress_color")(classmethod(lambda cls, v: _color(v)))
+
+
 class EditDecision(BaseModel):
     """Everything needed to render one clip. Analysis writes a default; the editor changes it."""
 
@@ -167,6 +184,7 @@ class EditDecision(BaseModel):
     facecam: Region | None = None
     captions: CaptionStyle = CaptionStyle()
     title: TitleStyle = TitleStyle()
+    effects: Effects = Effects()
 
     _check_color = field_validator("background_color")(classmethod(lambda cls, v: _color(v)))
 

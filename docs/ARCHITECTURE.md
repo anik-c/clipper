@@ -40,6 +40,7 @@ an edit can be re-exported any number of times without re-analysing.
 | `background` | `blur` (blurred video) or `color` |
 | `captions` | `CaptionStyle`: font, size, colours, outline, shadow, height, words per line, case, animation |
 | `title` | `TitleStyle`: text plus the same look options and how long it shows |
+| `effects` | `Effects`: colour look, vignette, zoom (`slow` / `punch`), fade, progress bar; applied to the whole frame before captions |
 
 All geometry is normalized to 0..1, so one edit works for the source, the proxy and the
 1080x1920 output. A region's `src` is shrunk around its centre to the shape of its `dst`
@@ -61,7 +62,7 @@ caption builder, the renderer and the editor all use the same mapping.
 | `llm.py` | model-agnostic structured-JSON call: Anthropic SDK, or any OpenAI-compatible API (OpenAI, Gemini, Ollama, ...) |
 | `facecam.py` | samples frames across the video, finds a steady face, infers a stream overlay box |
 | `layouts.py` | layout presets → `main` / `facecam` regions |
-| `filtergraph.py` | pure `EditDecision` → ffmpeg `filter_complex` (trim + concat, background, overlays, captions) |
+| `filtergraph.py` | pure `EditDecision` → ffmpeg `filter_complex` (trim + concat, background, overlays, effects, captions); `LOOKS` colour matrices shared with the editor |
 | `captions.py` | word re-timing through cuts, word grouping, ASS subtitle file from the styles |
 | `render.py` | runs the export; per-clip face position; default layout choice; thumbnails |
 | `proxy.py` | 540p seek-friendly proxy around each clip for the editor |

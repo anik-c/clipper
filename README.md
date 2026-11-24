@@ -31,6 +31,9 @@ model, ...) to pick the moments is optional.
 - **Caption styling**: any installed font, size, text / spoken-word / outline colours,
   outline, shadow, words per line, upper case, pop animations and position, plus
   ready-made looks.
+- **Effects**: colour looks (vivid, warm, cool, black & white, vintage, moody), vignette,
+  slow push-in or punch-in zooms at cuts, fade in / out and a progress bar. Captions stay
+  sharp on top.
 - **Trim and cut**: timeline with the audio waveform, trim handles, range cuts, and cutting
   by selecting words in the transcript. Undo and redo, autosave.
 - **Reusable styles**: copy a clip's look to every clip of a video, or save it for future

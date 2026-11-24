@@ -7,10 +7,90 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .models import EditDecision, Rect, Region, kept_ranges
+from .models import EditDecision, Effects, Rect, Region, kept_ranges
 
 WIDTH, HEIGHT = 1080, 1920
 JOIN_FADE = 0.03  # seconds of audio fade at each cut, so joins do not click
+
+# Effects. The editor preview (editor.js) draws the same things from these numbers.
+FADE = 0.4             # seconds of fade in / out
+VIGNETTE_ANGLE = 0.65  # ffmpeg vignette: brightness falls to cos(angle * r / r_corner) ** 4
+SLOW_ZOOM = 0.10       # slow push-in: 1.0x at the start to 1.10x at the end
+PUNCH_ZOOM = 0.15      # punch-in: alternate 1.0x / 1.15x
+PUNCH_EVERY = 4.0      # seconds between punch-ins inside a stretch without cuts
+PROGRESS_HEIGHT = 14   # px
+
+
+def _mul(a: list[float], b: list[float]) -> list[float]:
+    """3x3 row-major product a @ b (apply b first)."""
+    return [sum(a[r * 3 + k] * b[k * 3 + c] for k in range(3)) for r in range(3) for c in range(3)]
+
+
+def _saturate(s: float) -> list[float]:  # same matrix as CSS saturate()
+    return [.2126 + .7874 * s, .7152 - .7152 * s, .0722 - .0722 * s,
+            .2126 - .2126 * s, .7152 + .2848 * s, .0722 - .0722 * s,
+            .2126 - .2126 * s, .7152 - .7152 * s, .0722 + .9278 * s]
+
+
+def _sepia(a: float) -> list[float]:  # CSS sepia()
+    full = [.393, .769, .189, .349, .686, .168, .272, .534, .131]
+    eye = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+    return [e + (f - e) * a for e, f in zip(eye, full)]
+
+
+def _gain(r: float, g: float, b: float) -> list[float]:
+    return [r, 0, 0, 0, g, 0, 0, 0, b]
+
+
+# Colour looks: an RGB matrix, then contrast around mid-grey (like CSS contrast()).
+LOOKS: dict[str, dict] = {
+    "vivid": {"label": "Vivid", "matrix": _saturate(1.4), "contrast": 1.08},
+    "warm": {"label": "Warm", "matrix": _mul(_gain(1.08, 1.0, 0.86), _saturate(1.1)), "contrast": 1.04},
+    "cool": {"label": "Cool", "matrix": _mul(_gain(0.9, 1.0, 1.1), _saturate(1.05)), "contrast": 1.04},
+    "bw": {"label": "Black & white", "matrix": _saturate(0), "contrast": 1.2},
+    "vintage": {"label": "Vintage", "matrix": _mul(_saturate(0.85), _sepia(0.45)), "contrast": 0.88},
+    "moody": {"label": "Moody", "matrix": _mul(_gain(0.95, 1.0, 1.06), _saturate(0.72)), "contrast": 1.18},
+}
+
+
+def look_filter(name: str) -> str | None:
+    look = LOOKS.get(name)
+    if look is None:
+        return None
+    m = look["matrix"]
+    keys = ("rr", "rg", "rb", "gr", "gg", "gb", "br", "bg", "bb")
+    chain = "colorchannelmixer=" + ":".join(f"{k}={v:.4f}" for k, v in zip(keys, m))
+    c = look["contrast"]
+    if abs(c - 1) > 1e-6:
+        expr = f"(val-127.5)*{c:.3f}+127.5"  # lutrgb clips to 0..255 itself
+        chain += f",lutrgb=r={expr}:g={expr}:b={expr}"
+    return chain
+
+
+def punch_segments(lengths: list[float]) -> list[tuple[float, float]]:
+    """Output-time spans shown punched in: zoom toggles at every cut and every ~PUNCH_EVERY
+    seconds inside a long stretch, starting zoomed out."""
+    bounds, t = [0.0], 0.0
+    for length in lengths:
+        n = max(1, round(length / PUNCH_EVERY))
+        bounds += [t + length * i / n for i in range(1, n + 1)]
+        t += length
+    return [(bounds[i], bounds[i + 1]) for i in range(1, len(bounds) - 1, 2)]
+
+
+def zoom_expr(fx: Effects, lengths: list[float], fps: float) -> str | None:
+    """zoompan `z` as a function of output time (`on / fps`)."""
+    duration = sum(lengths)
+    t = f"on/{fps:.4f}"
+    if fx.zoom == "slow":
+        return f"1+{SLOW_ZOOM}*min({t}/{duration:.3f},1)"
+    if fx.zoom == "punch":
+        spans = punch_segments(lengths)
+        if not spans:
+            return None
+        terms = "+".join(f"between({t},{a:.3f},{b - 0.001:.3f})" for a, b in spans)
+        return f"1+{PUNCH_ZOOM}*({terms})"
+    return None
 
 
 def _even(v: float) -> int:
@@ -110,18 +190,45 @@ def build(ed: EditDecision, sw: int, sh: int, fps: float, has_audio: bool, ass_f
         parts.append(f"[{base}][r{i}]overlay={x}:{y}[base{i + 1}]")
         base = f"base{i + 1}"
 
-    # 3. Captions and frame rate.
+    # 3. Frame rate, whole-frame effects, then captions on top.
+    fx = ed.effects
+    out_fps = 60.0 if fps > 60.5 else fps if fps >= 1 else 30.0
     tail = []
+    zoom = zoom_expr(fx, [b - a for a, b in ranges], out_fps)
+    if zoom:
+        # zoompan counts output frames, so feed it a constant frame rate.
+        tail.append(f"fps={out_fps:.4f},zoompan=z='{zoom}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2'"
+                    f":d=1:s={WIDTH}x{HEIGHT}:fps={out_fps:.4f},setsar=1")
+    elif fps > 60.5:
+        tail.append("fps=60")
+    look = look_filter(fx.look)
+    if look:
+        tail.append(look)
+    if fx.vignette:
+        tail.append(f"vignette=angle={VIGNETTE_ANGLE}")
     if ass_file:
         tail.append(f"ass={ass_file}")
-    if fps > 60.5:
-        tail.append("fps=60")
     if tail:
-        parts.append(f"[{base}]{','.join(tail)}[vout]")
-        base = "vout"
+        parts.append(f"[{base}]{','.join(tail)}[fx]")
+        base = "fx"
+
+    if fx.progress != "off":
+        y = 0 if fx.progress == "top" else HEIGHT - PROGRESS_HEIGHT
+        parts.append(f"color=c={fx.progress_color}:s={WIDTH}x{PROGRESS_HEIGHT}:r={out_fps:.4f}"
+                     f":d={duration + 1:.3f}[barsrc]")
+        parts.append(f"[{base}][barsrc]overlay=x='-w+w*t/{duration:.3f}':y={y}:eval=frame:shortest=1[bar]")
+        base = "bar"
+    if fx.fade:
+        d = min(FADE, duration / 4)
+        parts.append(f"[{base}]fade=t=in:st=0:d={d:.3f},fade=t=out:st={duration - d:.3f}:d={d:.3f}[faded]")
+        base = "faded"
 
     audio = None
     if has_audio:
-        parts.append("[cut_a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]")
+        chain = "[cut_a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000"
+        if fx.fade:
+            d = min(FADE, duration / 4)
+            chain += f",afade=t=in:st=0:d={d:.3f},afade=t=out:st={duration - d:.3f}:d={d:.3f}"
+        parts.append(chain + "[aout]")
         audio = "aout"
     return Graph(";".join(parts), base, audio, duration)

@@ -93,6 +93,7 @@
         <button role="tab" data-tab="layout" class="on">Layout</button>
         <button role="tab" data-tab="captions">Captions</button>
         <button role="tab" data-tab="title">Title</button>
+        <button role="tab" data-tab="effects">Effects</button>
         <button role="tab" data-tab="styles">Styles</button>
       </nav>
 
@@ -169,13 +170,34 @@
           <option value="6">First 6 seconds</option><option value="whole">The whole clip</option></select>
       </div>
 
+      <div class="tab" data-tab="effects" hidden>
+        <label>Colour look</label>
+        <div class="presets looks" id="ed-looks"></div>
+        <div class="row">
+          <div><label for="ed-zoom">Zoom</label>
+            <select data-path="effects.zoom" id="ed-zoom"><option value="none">None</option>
+              <option value="slow">Slow push-in</option><option value="punch">Punch-in at cuts</option></select></div>
+          <div><label for="ed-progress">Progress bar</label>
+            <select data-path="effects.progress" id="ed-progress"><option value="off">Off</option>
+              <option value="top">Top</option><option value="bottom">Bottom</option></select></div>
+        </div>
+        <div class="row">
+          <div><label for="ed-progress-color">Bar colour</label><input type="color" data-path="effects.progress_color" id="ed-progress-color"></div>
+          <div></div>
+        </div>
+        <label class="check small"><input type="checkbox" data-path="effects.vignette"> Vignette (darker edges)</label>
+        <label class="check small"><input type="checkbox" data-path="effects.fade"> Fade in and out (picture and sound)</label>
+        <p class="hint">Punch-in zooms in and out at every cut, and every few seconds otherwise. Captions and the title are never zoomed or tinted.</p>
+      </div>
+
       <div class="tab" data-tab="styles" hidden>
-        <p class="hint">A style is this clip's layout, captions and title look (not the title text).</p>
+        <p class="hint">A style is this clip's layout, captions, title look (not the title text) and effects.</p>
         <label>Copy this clip's style to every other clip of this video</label>
         <div class="checks">
           <label class="check small"><input type="checkbox" data-part="layout" checked> Layout</label>
           <label class="check small"><input type="checkbox" data-part="captions" checked> Captions</label>
           <label class="check small"><input type="checkbox" data-part="title" checked> Title look</label>
+          <label class="check small"><input type="checkbox" data-part="effects" checked> Effects</label>
         </div>
         <button id="ed-apply-all" type="button">Apply to all clips</button>
         <label for="ed-preset-name" class="spaced">Save as a style for future videos</label>
@@ -199,6 +221,9 @@
     <div id="ed-words" class="words" aria-label="Transcript"></div>
   </section>
 </div>
+
+<!-- Colour-look filters for the preview canvas, filled in by editor.js from filtergraph.LOOKS. -->
+<svg id="fx-defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
 
 <script type="module" src="/static/app.js"></script>
 </body>

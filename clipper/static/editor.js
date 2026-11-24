@@ -10,6 +10,8 @@ const CW = 1080, CH = 1920;
 const ASS_EM = 0.636;       // libass draws a size-N font with an em of ~0.636*N px (measured, Montserrat)
 const HANDLE = 22;          // canvas px of the resize handles (in 1080-wide units)
 const SNAP = 0.012;
+// Effects, as filtergraph.py.
+const FADE = 0.4, VIGNETTE_ANGLE = 0.65, SLOW_ZOOM = 0.10, PUNCH_ZOOM = 0.15, PUNCH_EVERY = 4.0, PROGRESS_HEIGHT = 14;
 
 const S = {
   jobId: null, n: 0, data: null, ed: null, video: null,
@@ -155,17 +157,115 @@ function drawText(ctx, k, texts, colors, style, y, scale = 1) {
 
 const tiny = document.createElement("canvas");
 tiny.width = 54; tiny.height = 96;
+const scene = document.createElement("canvas");  // the video layers, before whole-frame effects
 
 function regions() {
   return [["main", S.ed.main], ["facecam", S.ed.facecam]].filter(([, r]) => r);
 }
 
+// --------------------------------------------------------------------------- effects
+
+/** Output-time spans shown punched in (as filtergraph.punch_segments). */
+function punchSegments(lengths) {
+  const bounds = [0];
+  let t = 0;
+  for (const len of lengths) {
+    const n = Math.max(1, Math.round(len / PUNCH_EVERY));
+    for (let i = 1; i <= n; i++) bounds.push(t + len * i / n);
+    t += len;
+  }
+  const out = [];
+  for (let i = 1; i < bounds.length - 1; i += 2) out.push([bounds[i], bounds[i + 1]]);
+  return out;
+}
+
+function zoomAt(fx, tOut, ranges) {
+  const lengths = ranges.map(([a, b]) => b - a), d = lengths.reduce((x, y) => x + y, 0);
+  if (fx.zoom === "slow") return 1 + SLOW_ZOOM * Math.min(tOut / d, 1);
+  if (fx.zoom === "punch") return punchSegments(lengths).some(([a, b]) => tOut >= a && tOut < b) ? 1 + PUNCH_ZOOM : 1;
+  return 1;
+}
+
+/** One SVG colour-matrix filter per look, so canvas `filter: url(#fx-look-NAME)` matches the export. */
+function defineLooks(looks) {
+  const ns = "http://www.w3.org/2000/svg", defs = $("fx-defs");
+  if (defs.dataset.ready) return;
+  defs.dataset.ready = "1";
+  for (const [name, look] of Object.entries(looks)) {
+    const m = look.matrix, c = look.contrast, off = 0.5 - 0.5 * c;
+    const f = document.createElementNS(ns, "filter");
+    f.id = "fx-look-" + name; f.setAttribute("color-interpolation-filters", "sRGB");
+    const cm = document.createElementNS(ns, "feColorMatrix");
+    cm.setAttribute("type", "matrix");
+    cm.setAttribute("values", [m[0], m[1], m[2], 0, 0, m[3], m[4], m[5], 0, 0, m[6], m[7], m[8], 0, 0, 0, 0, 0, 1, 0].join(" "));
+    const ct = document.createElementNS(ns, "feComponentTransfer");  // contrast around mid-grey
+    for (const ch of ["feFuncR", "feFuncG", "feFuncB"]) {
+      const fn = document.createElementNS(ns, ch);
+      fn.setAttribute("type", "linear"); fn.setAttribute("slope", c); fn.setAttribute("intercept", off);
+      ct.append(fn);
+    }
+    f.append(cm, ct); defs.append(f);
+  }
+}
+const lookFilter = (name) => (S.data?.looks?.[name] ? `url(#fx-look-${name})` : "none");
+
+/** Darken towards the corners like ffmpeg `vignette`: brightness cos(angle * r / r_corner) ** 4. */
+function drawVignette(ctx, w, h) {
+  const r = Math.hypot(w / 2, h / 2), g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, r);
+  for (let i = 0; i <= 10; i++) g.addColorStop(i / 10, `rgba(0,0,0,${1 - Math.cos(VIGNETTE_ANGLE * i / 10) ** 4})`);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+}
+
+/** Composite the scene onto the preview with the zoom, colour look and vignette. */
+function drawScene(ctx, src, w, h, fx, zoom) {
+  ctx.save();
+  ctx.filter = lookFilter(fx.look);
+  ctx.translate(w / 2, h / 2); ctx.scale(zoom, zoom); ctx.translate(-w / 2, -h / 2);
+  ctx.drawImage(src, 0, 0, w, h);
+  ctx.restore();
+  if (fx.vignette) drawVignette(ctx, w, h);
+}
+
+function syncLooks() {
+  for (const b of document.querySelectorAll("#ed-looks [data-look]")) b.classList.toggle("on", b.dataset.look === S.ed.effects.look);
+}
+
+function buildLooks() {
+  const names = ["none", ...Object.keys(S.data.looks)];
+  $("ed-looks").replaceChildren(...names.map((name) => {
+    const thumb = el("canvas", { width: 54, height: 96 });
+    const b = el("button", { type: "button" }, [thumb, el("span", { textContent: name === "none" ? "None" : S.data.looks[name].label })]);
+    b.dataset.look = name;
+    b.onclick = () => { checkpoint("effects.look"); S.ed.effects.look = name; syncLooks(); changed(); };
+    return b;
+  }));
+  syncLooks();
+}
+
+function drawLookThumbs() {
+  if ($("ed-looks").closest(".tab").hidden) return;
+  for (const c of document.querySelectorAll("#ed-looks canvas")) {
+    const ctx = c.getContext("2d");
+    ctx.filter = lookFilter(c.parentElement.dataset.look);
+    ctx.drawImage(scene, 0, 0, c.width, c.height);
+  }
+}
+
+// --------------------------------------------------------------------------- preview
+
 function draw() {
-  const canvas = $("ed-canvas"), ctx = canvas.getContext("2d");
-  const k = canvas.width / CW, v = S.video, ed = S.ed;
+  const canvas = $("ed-canvas"), out = canvas.getContext("2d");
+  out.setTransform(1, 0, 0, 1, 0, 0);
+  out.fillStyle = "#000"; out.fillRect(0, 0, canvas.width, canvas.height);
+  const ed = S.ed;
+  if (!ed) return;
+  if (scene.width !== canvas.width || scene.height !== canvas.height) {
+    scene.width = canvas.width; scene.height = canvas.height;
+  }
+  let ctx = scene.getContext("2d");
+  const k = canvas.width / CW, v = S.video;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  if (!ed) return;
   const ready = v && v.readyState >= 2 && v.videoWidth;
   const vw = v?.videoWidth || 16, vh = v?.videoHeight || 9;
 
@@ -198,9 +298,15 @@ function draw() {
     }
   }
 
-  // Text.
+  // Whole-frame effects (no zoom while dragging a box, so the box stays under the pointer).
   const ranges = keptRanges(ed);
   const tOut = srcToOut(currentSource(), ranges) ?? 0;
+  const fx = ed.effects;
+  drawScene(out, scene, canvas.width, canvas.height, fx, S.drag ? 1 : zoomAt(fx, tOut, ranges));
+  if (!playing()) drawLookThumbs();
+  ctx = out;
+
+  // Text.
   S.titleBox = null; S.captionBox = null;
   const ti = ed.title;
   if (ti.enabled && ti.text.trim() && (ti.seconds === null || tOut < ti.seconds || !playing())) {
@@ -223,6 +329,17 @@ function draw() {
     } else if (!groups.length) {
       S.captionBox = drawText(ctx, k, [c.uppercase ? "CAPTIONS HERE" : "Captions here"], [c.color], c, c.y * CH * k);
     }
+  }
+
+  const dur = outDuration(ed);
+  if (fx.progress !== "off") {
+    const h = PROGRESS_HEIGHT * k, y = fx.progress === "top" ? 0 : canvas.height - h;
+    ctx.fillStyle = fx.progress_color;
+    ctx.fillRect(0, y, canvas.width * clamp(tOut / dur, 0, 1), h);
+  }
+  if (fx.fade && playing()) {  // only while playing, so a paused frame at the start is not black
+    const d = Math.min(FADE, dur / 4), a = 1 - clamp(Math.min(tOut / d, (dur - tOut) / d), 0, 1);
+    if (a > 0) { ctx.fillStyle = `rgba(0,0,0,${a})`; ctx.fillRect(0, 0, canvas.width, canvas.height); }
   }
 
   // Selection overlay.
@@ -738,6 +855,8 @@ function syncForm() {
   const r = ed[S.region] || ed.main;
   $("ed-border").value = r.border; $("ed-border-color").value = r.border_color.toLowerCase();
   $("ed-bg-color").disabled = ed.background !== "color";
+  $("ed-progress-color").disabled = ed.effects.progress === "off";
+  syncLooks();
 }
 
 function bindForm() {
@@ -854,7 +973,7 @@ function ensureFontOption(value) {
 function currentStyle() {
   const ed = S.ed;
   const { text, ...title } = ed.title;
-  return { captions: ed.captions, title, layout: ed.layout, background: ed.background,
+  return { captions: ed.captions, title, effects: ed.effects, layout: ed.layout, background: ed.background,
            background_color: ed.background_color, main: ed.main, facecam: ed.facecam };
 }
 
@@ -1011,6 +1130,7 @@ export async function openEditor(jobId, n) {
   Object.assign(S, { jobId, n, data, ed: data.edit, undo: [], redo: [], sel: null, selCut: -1, dirty: false,
                      wordsCache: { key: "" }, lastCheckpoint: { key: null, at: 0 } });
   ensureFontOption(S.ed.captions.font); ensureFontOption(S.ed.title.font);
+  defineLooks(data.looks); buildLooks();
   $("ed-which").textContent = `Clip ${n} of ${data.clip_count}`;
   $("ed-prev").disabled = n <= 1; $("ed-next").disabled = n >= data.clip_count;
   $("ed-save").textContent = "";
